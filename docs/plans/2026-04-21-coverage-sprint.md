@@ -96,19 +96,39 @@ pipeline are expensive per test — do the easy modules first.
     expand the existing one. Keeps reviewable diffs small and avoids
     git merge conflicts if the original is under active development.
 
-## Phase 3 — Scanner + Telegram (future session)
+## Phase 3 — Scanner + Telegram
 
 **Target**: +5pt → 80%+.
 
-- `paper_trading/scanner.py` (435 LOC uncov) — full signal pipeline
-  with 5 portfolio branches. The hardest module in the codebase to
-  test; full pipeline mock needed.
-- `telegram/commands_market.py` + `commands_analytics.py` (636 LOC
-  combined) — Telegram Bot framework mocks + IB data mocks + state
-  dicts. Use `python-telegram-bot` test utilities or fixture-based
-  `update/context` MagicMock.
+| Commit | Module | Tests | Approach |
+|--------|--------|-------|----------|
+| `c414772` | `telegram/commands_market.py` | 6 classes | Helpers pattern (module has 6 top-level private helpers) |
+| `1700bc2` | `paper_trading/scanner.py` | 8 classes | Helpers pattern (1 private helper + extractable scanner logic) |
+| _pending commit_ | `telegram/commands_analytics.py` | 27 tests | **Branches pattern** — sibling file `test_telegram_commands_analytics_branches.py`. Module has no top-level private helpers (only `_set_config`), so target entry-point branches via `mock_update/context/bot` from conftest |
 
-**Estimated effort**: 1-2 sessions.
+### Phase 3 lessons learned
+
+11. **Helpers pattern does not universally apply.** `commands_analytics.py`
+    has 4 large async command functions with all helper logic inlined —
+    no top-level private helpers to test. The helpers pattern worked for
+    the prior two modules because they *happened* to have 6 and 1
+    helpers respectively. Don't force it; switch to branch-coverage via
+    integration tests when the module is a thin dispatcher with inlined
+    logic.
+12. **Sibling file per lesson #10 pays off.** `test_telegram_commands_analytics_branches.py`
+    (27 tests) leaves the existing 12-test base file unchanged — zero
+    merge risk, clean reviewable diff.
+13. **Resampling math gotcha in pipeline mocks.** `cmd_analyze` with
+    `interval="4h"` resamples 1h→4h at 4:1 ratio. A synthetic 150-bar
+    df collapses to ~37 bars, below the 100-bar `_TG_MIN_BARS_ANALYSIS`
+    threshold, causing the mock to trip the "No hay suficientes datos"
+    branch. Use `n_bars=500` as the default OHLCV fixture size so 4h
+    branches still produce ≥100 bars post-resample.
+14. **Patching lazy function-local imports.** `cmd_analyze` does
+    `from src.utils.file_io import safe_read_json` *inside* the
+    function. `patch("src.utils.file_io.safe_read_json", ...)`
+    still works — it patches the attribute on the source module, which
+    the deferred import then looks up. Confirmed on 10+ tests.
 
 ## How to resume
 
