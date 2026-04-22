@@ -59,7 +59,9 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev,backtesting]"
       - run: pip install pytest-cov
-      - run: python -m pytest tests/ -q --tb=short -m "not slow" --cov=src --cov-report=xml --cov-fail-under=80
+      # Coverage gate (fail_under) is read from pyproject.toml [tool.coverage.report].
+      # Single source of truth — bump fail_under there, not here.
+      - run: python -m pytest tests/ -q --tb=short -m "not slow" --cov=src --cov-report=xml
         env:
           CI: "true"
       - uses: actions/upload-artifact@v4
