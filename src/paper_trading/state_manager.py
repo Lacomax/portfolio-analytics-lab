@@ -347,13 +347,42 @@ class StateManager:
         2. Equity = cash + sum(position values) must be consistent
         3. Peak equity should be >= current equity
         """
-        # Check 1: Cash must be non-negative
+        # Check 1: Cash must be non-negative (bug #194 diagnostics — v3.133.2)
         if portfolio.cash < 0:
+            clipped_amount = abs(portfolio.cash)
+            n_open = len(portfolio.positions)
+            sum_entry_cost = sum(
+                (
+                    pos.margin_cost * pos.shares
+                    if pos.margin_cost > 0
+                    else pos.shares * pos.entry_price * pos.multiplier
+                )
+                + pos.entry_commission
+                for pos in portfolio.positions.values()
+            )
+            realized = sum(getattr(t, "pnl", 0.0) for t in portfolio.trades)
+            total_fees = portfolio.total_commissions
+            peak_eq = portfolio.peak_equity
+            last_trades = [
+                f"{t.symbol}({t.pnl:+.2f}/{t.exit_reason[:12]})" for t in portfolio.trades[-5:]
+            ]
             self._logger.error(
-                "%s: Negative cash detected ($%.2f) — resetting to $0 "
-                "(not initial_capital to avoid phantom equity)",
+                "[%s] NEGATIVE CASH CLIP (bug #194) — cash=$%.2f → $0.00 "
+                "(LOSING $%.2f permanently). "
+                "Open positions: %d (entry cost locked: $%.2f). "
+                "Realized: $%+.2f (fees $%.2f). Peak equity: $%.2f. "
+                "Last 5 trades: %s. "
+                "INVESTIGATE: this is a paper-trading accounting bug, not a real loss. "
+                "See docs/BUG_PREVENTION.md #194 for reproduction checklist.",
                 portfolio.name,
                 portfolio.cash,
+                clipped_amount,
+                n_open,
+                sum_entry_cost,
+                realized,
+                total_fees,
+                peak_eq,
+                last_trades,
             )
             portfolio.cash = 0.0
 
