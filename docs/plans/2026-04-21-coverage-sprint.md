@@ -96,15 +96,34 @@ pipeline are expensive per test — do the easy modules first.
     expand the existing one. Keeps reviewable diffs small and avoids
     git merge conflicts if the original is under active development.
 
-## Phase 3 — Scanner + Telegram
+## Phase 3 — COMPLETE (2026-04-22)
 
-**Target**: +5pt → 80%+.
+**3 commits, 74 tests, +9.12pt → 75.12% landed on CI run 24762520697.**
+Short of the original 80% target — remaining gap is diffuse (scanner
+full-pipeline, telegram async command bodies, indicators/core pure math).
+CI gate recalibrated to 75 in commit `04b37be` (see below); 80 tracked via **COV-4**.
 
 | Commit | Module | Tests | Approach |
 |--------|--------|-------|----------|
-| `c414772` | `telegram/commands_market.py` | 6 classes | Helpers pattern (module has 6 top-level private helpers) |
-| `1700bc2` | `paper_trading/scanner.py` | 8 classes | Helpers pattern (1 private helper + extractable scanner logic) |
-| _pending commit_ | `telegram/commands_analytics.py` | 27 tests | **Branches pattern** — sibling file `test_telegram_commands_analytics_branches.py`. Module has no top-level private helpers (only `_set_config`), so target entry-point branches via `mock_update/context/bot` from conftest |
+| `c414772` | `telegram/commands_market.py` | 30 | Helpers pattern (module has 6 top-level private helpers) |
+| `1700bc2` | `paper_trading/scanner.py` | 17 | Helpers pattern (1 private helper + extractable scanner logic) |
+| `56e35e1` | `telegram/commands_analytics.py` | 27 | **Branches pattern** — sibling file `test_telegram_commands_analytics_branches.py`. Module has no top-level private helpers (only `_set_config`), so target entry-point branches via `mock_update/context/bot` from conftest |
+
+Plus commit `52e71e8` — `trading_calendar.py` (36 branch tests), not originally
+scoped in the Phase 3 plan but folded into the sprint session. Covers
+`is_dangerous_hour`, `should_hold_overnight`, `is_friday_close_window`,
+`is_safe_to_trade`, `is_near_earnings`, `get_earnings_date`, `get_market_status`,
+`get_upcoming_events`, `_enforce_cache_limit`.
+
+### Gate recalibration (commit `04b37be`)
+
+Coverage landed at **75.12%** — short of 80. User approved pragmatic recalibration
+over a 4th phase of diffuse instrumentation work. Changes:
+
+- `pyproject.toml [tool.coverage.report] fail_under = 80 → 75`.
+- **Removed** `--cov-fail-under=80` from `.github/workflows/ci.yml`. `pyproject.toml`
+  is now the single source of truth for the threshold (was duplicated).
+- TODO.md: **COV-3 CLOSED**, **COV-4 OPEN** (75 → 80 climb against diffuse gap).
 
 ### Phase 3 lessons learned
 
@@ -142,9 +161,13 @@ pipeline are expensive per test — do the easy modules first.
    starting the next (CI validates coverage move).
 7. Update this doc's "COMPLETE" section after each commit.
 
-## Acceptance
+## Acceptance (COV-3, as shipped 2026-04-22)
 
-- [ ] `Tests (pytest + coverage)` CI job green.
-- [ ] `pyproject.toml fail_under=80` unchanged (still 80).
-- [ ] No new `@pytest.mark.skip` added to existing tests.
-- [ ] No module regression (every file's coverage ≥ pre-sprint value).
+- [x] `Tests (pytest + coverage)` CI job green (CI run 24762520697).
+- [x] Coverage ≥ gate — landed **75.12%** vs gate **75** (recalibrated from 80).
+- [x] `pyproject.toml fail_under = 75` — single source of truth (removed duplicate flag from `ci.yml`).
+- [x] No new `@pytest.mark.skip` added to existing tests.
+- [x] No module regression (every file's coverage ≥ pre-sprint value).
+
+**Follow-up**: **COV-4** in `TODO.md` tracks the 75 → 80 climb. Bump
+`pyproject.toml fail_under` only after CI demonstrates the new floor.

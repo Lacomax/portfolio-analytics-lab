@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-04-21 — v3.133.1
+**Updated**: 2026-04-22 — v3.133.2
 
 ---
 
@@ -88,6 +88,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.133.2: Coverage sprint Fase 3 CLOSED (+110 tests, commands_market/scanner helpers + commands_analytics branches + trading_calendar branches). CI gate recalibrated 80 → 75 (pyproject.toml single source; landed 75.12%). COV-3 CLOSED, COV-4 OPEN. Bug #194 diagnostic: silent cash clip drains paper equity (HYB/MAX ~620€ gap observed, clip now logs full snapshot). Operational: HYB/MAX manually reset post-audit. | v3.133.2 |
 | — | v3.133.1: Bug #193 TSE `lot_size=100` (IB error 461 on live 7267.T). Coverage sprint Fase 1+2 (+306 tests, 66% → ~73-74%). Bug #192 post-mortem (StateStore test pollution). StateStore atomic-write 3-retry (Windows WinError 5). | v3.133.1 |
 | — | v3.133.0: StateStore migrations 6/7 namespaces (pause/breakers/cache/heartbeat/ipc_queue/signals) + portfolio C1 dual-write. Signal-scorer decomposition (IndicatorPipeline + pure helpers). +26 Hypothesis property tests. | v3.133.0 |
 | — | v3.130.0: Audit cleanup complete (64 of 64 findings). IB executor hot-path (F016-F018, F037). market_regime cast(pd.Series) + signal_store _coerce_finite polish. | v3.130.0 |

@@ -5,6 +5,111 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.133.2 (2026-04-22) — Coverage sprint Fase 3 + CI gate recalibrated to 75 + bug #194 diagnostic
+
+One-day session closing the coverage sprint at a pragmatic 75% floor, instrumenting
+an equity-drain bug discovered in live paper trading (HYBRID/MAX), and recalibrating
+the CI gate to match landed coverage. 4 commits, +110 tests, bug #194 added to
+`docs/BUG_PREVENTION.md`.
+
+### Coverage sprint Fase 3 (3 commits, 110 tests)
+
+Closes the multi-session sprint started 2026-04-17 (commit `0ad106d` bumped
+`--cov-fail-under` 65 → 80). Coverage landed at **75.12%** on CI run 24762520697
+after Fase 3 — short of the 80% target. Remaining gap is diffuse (scanner
+full-pipeline, telegram async command bodies, indicators/core pure math); the
+user accepted a pragmatic recalibration to 75 with COV-4 tracking the climb to 80.
+
+| Commit | Module | Tests | Pattern |
+|--------|--------|-------|---------|
+| `c414772` | `telegram/commands_market.py` | 30 | Helpers pattern (6 top-level private helpers) |
+| `1700bc2` | `paper_trading/scanner.py` | 17 | Helpers pattern (1 private helper + extractable scanner logic) |
+| `56e35e1` | `telegram/commands_analytics.py` | 27 | **Branches pattern** — sibling file `test_telegram_commands_analytics_branches.py`. Module has no top-level private helpers (only `_set_config`); pivoted to entry-point branch coverage via `mock_update/context/bot` from conftest. |
+
+Plus commit `52e71e8` (`trading_calendar.py`, 36 branch tests) — not originally
+scoped in the Fase 3 plan but folded into the sprint session. Covers
+`is_dangerous_hour`, `should_hold_overnight`, `is_friday_close_window`,
+`is_safe_to_trade`, `is_near_earnings`, `get_earnings_date`, `get_market_status`,
+`get_upcoming_events`, `_enforce_cache_limit`.
+
+**Fase 3 lessons learned** (documented in `docs/plans/2026-04-21-coverage-sprint.md`):
+
+11. **Helpers pattern does not universally apply.** `commands_analytics.py` has
+    4 large async command functions with all helper logic inlined. Switched to
+    branch-coverage via integration tests when the module is a thin dispatcher.
+12. **Sibling file per lesson #10 pays off.** Zero merge risk, clean reviewable diff.
+13. **Resampling math gotcha in pipeline mocks.** `cmd_analyze` with `interval="4h"`
+    resamples 1h→4h at 4:1 ratio. Use `n_bars=500` as default OHLCV fixture size.
+14. **Patching lazy function-local imports.** `cmd_analyze` does
+    `from src.utils.file_io import safe_read_json` *inside* the function.
+    `patch("src.utils.file_io.safe_read_json", ...)` still works — patches the
+    attribute on the source module, which the deferred import then looks up.
+
+### CI gate recalibrated 80 → 75 (commit `04b37be`)
+
+Closes **COV-3**, opens **COV-4**. Changes:
+
+- `pyproject.toml [tool.coverage.report] fail_under = 80` → `75`.
+- **Removed** `--cov-fail-under=80` from `.github/workflows/ci.yml`.
+  `pyproject.toml` is now the single source of truth for the threshold (was
+  duplicated between workflow flag + pyproject).
+
+**COV-4** (new): climb 75 → 80% against diffuse gap. Highest-ROI candidates:
+`paper_trading/scanner.py` (412 LOC uncov, 29% — needs full-pipeline integration
+tests), `telegram/commands_market.py` (290 LOC, 63% — async command bodies),
+`indicators/core.py` (192 LOC, 26% — pure math, easy ROI), `paper_trading/exit_pipeline.py`
+(182 LOC, 66%), `ibkr/connector.py` (166 LOC, 64%), `regime/market_regime.py`
+(148 LOC, 65%). Estimated 1-2 dedicated sessions. Bump `fail_under` only after
+CI demonstrates the new floor.
+
+### Bug #194 — Silent cash clip drains paper equity (commit `2f4b0ff`)
+
+Discovered during a manual equity audit of HYBRID and MAX paper portfolios on
+2026-04-22: both show a **~620€ systematic gap** between stored `equity` and
+the reconstructed `initial_capital + sum(trade.pnl) + unrealized - total_commissions`.
+CON/SMT/CAR reconcile to the cent. The gap matches no registered trade loss.
+
+**Root cause (hypothesis)**: `_validate_portfolio_integrity()` in
+`src/paper_trading/state_manager.py` clips `portfolio.cash` to `$0.00` when it
+detects `cash < 0` on state load. The clip is **permanent and silent** — no
+trade record, no commission entry, a single `logger.error` line that rotates
+out within days. During concurrent entry sequences (especially M2K-FUT with
+$800-1600 cash locks for HYB/MAX), a race between entry-debit and exit-credit
+can leave intermediate negative cash. Daemon restart → loader → clip → equity
+disappears.
+
+**Mitigation (v3.133.2 — diagnostic only, NOT a fix)**: `_validate_portfolio_integrity`
+now dumps on every clip event (lines 350-395): exact amount clipped, open
+position count + cost locked, realized-to-date + fees, peak equity, and last 5
+trade signatures. Grep `"NEGATIVE CASH CLIP"` in logs to enumerate occurrences.
+
+**True fix (pending, tracked as future work)**:
+1. Snapshot full portfolio state to a `data/clip_events.jsonl` append-only log
+   so forensics survive log rotation.
+2. Make entry/exit cash mutations atomic under a portfolio-scoped lock.
+3. Hypothesis invariant: after any entry+exit, `cash + positions_value ≈
+   initial + realized + unrealized - fees` within tolerance.
+
+Documented as bug pattern #194 in `docs/BUG_PREVENTION.md`.
+
+### Portfolio reset (operational, not in git)
+
+User executed a manual selective reset of HYBRID and MAX on 2026-04-22 after
+confirming both carried the ~620€ accounting gap. Backup saved to
+`data/paper_trading_v4.pre_reset_hyb_max.20260422T074916.json`. CON/SMT/CAR
+preserved. Not a commit — operational action to unblock ongoing paper trading
+while the true fix ships in a future version.
+
+### Verify
+
+- `pytest -m "" -n auto`: 3,792 tests passed (up from 3,682 in v3.133.1)
+- Coverage: **75.12%** on CI run 24762520697
+- `mypy --strict src/`: 0 errors
+- `ruff check src/ cli/ scripts/`: clean
+- `pyright src/`: 0 errors
+
+---
+
 ## v3.133.1 (2026-04-21) — TSE lot_size fix (bug #193) + coverage sprint Fase 1+2 + StateStore robustness
 
 One-day session mixing a production bug fix, a test-suite pollution post-mortem, a
