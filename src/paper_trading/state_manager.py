@@ -50,6 +50,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from src.paper_trading.portfolio import Portfolio
+    from src.persistence.trading_db import TradingDB
+    from src.persistence.trading_db.dtos import PositionRow
 
 # File locking for state file (REQUIRED for safe concurrent access)
 try:
@@ -86,6 +88,7 @@ class StateManager:
         decisions_file: Path,
         signals_file: Path,
         logger_instance: logging.Logger | None = None,
+        trading_db: TradingDB | None = None,
     ):
         self.state_file = state_file
         self.heartbeat_file = heartbeat_file
@@ -93,6 +96,7 @@ class StateManager:
         self.signals_file = signals_file
         self._logger = logger_instance or logger
         self._last_rotation_check: float = 0.0
+        self._db = trading_db
 
     # =========================================================================
     # PARSING HELPERS
@@ -128,7 +132,124 @@ class StateManager:
         portfolios: dict[str, Portfolio],
         initial_capital: float,
     ) -> dict[str, Any]:
-        """Load state from JSON file into portfolios.
+        """Load state into portfolios, branching on V4-DB vs legacy JSON.
+
+        When ``trading_db`` was supplied at construction, portfolio objects are
+        populated from the SQLite DB (V4-DB path). Otherwise the legacy JSON
+        file is read (unchanged behaviour for callers that pass no DB).
+
+        Args:
+            portfolios: Dict of portfolio_key -> Portfolio to populate.
+            initial_capital: Default initial capital.
+
+        Returns:
+            Metadata dict with scan_count, current_regime, crypto_regime, current_vix.
+        """
+        if self._db is not None:
+            return self._load_state_from_db(portfolios, initial_capital)
+        return self._load_state_from_json(portfolios, initial_capital)
+
+    def _load_state_from_db(
+        self,
+        portfolios: dict[str, Portfolio],
+        initial_capital: float,
+    ) -> dict[str, Any]:
+        """Populate Portfolio objects from V4-DB, mirroring the JSON path's
+        mutation-based contract.  Metadata fields (scan_count etc.) are
+        defaulted to zeros/UNKNOWN — they live in the snapshots table and
+        will be wired up in Task 6 (save_state atomic).
+        """
+        assert self._db is not None
+        metadata: dict[str, Any] = {
+            "scan_count": 0,
+            "current_regime": "UNKNOWN",
+            "crypto_regime": "UNKNOWN",
+            "current_vix": 0.0,
+        }
+
+        try:
+            cash_sums = self._db.cash_events.sum_by_portfolio()
+
+            for portfolio in portfolios.values():
+                name = portfolio.name  # e.g. "CONSERVATIVE"
+                positions = self._db.positions.for_portfolio(name)
+                latest = self._db.snapshots.latest(name)
+
+                portfolio.cash = cash_sums.get(name, initial_capital)
+                portfolio.initial_capital = initial_capital
+                portfolio.peak_equity = (
+                    latest.peak_equity if latest else cash_sums.get(name, initial_capital)
+                )
+                portfolio.total_commissions = latest.total_commissions if latest else 0.0
+                portfolio.consecutive_losses = latest.consecutive_losses if latest else 0
+                portfolio.cooling_until = (
+                    self.parse_datetime(latest.cooling_until) if latest else None
+                )
+
+                # Reconstruct Position objects from PositionRow
+                portfolio.positions = {}
+                for row in positions:
+                    try:
+                        pos_dict = self._position_row_to_dict(row)
+                        position = Position.from_dict(pos_dict)
+                        # trailing_stop falls back to stop_loss if absent (mirrors JSON path)
+                        position.trailing_stop = float(
+                            pos_dict.get("trailing_stop") or position.stop_loss
+                        )
+                        position.at_breakeven = bool(pos_dict.get("at_breakeven", False))
+                        portfolio.positions[row.symbol] = position
+                    except (ValueError, TypeError, KeyError) as e:
+                        self._logger.warning(
+                            f"[{name}] Skipping position {row.symbol} from DB: {e}"
+                        )
+
+                self._validate_portfolio_integrity(portfolio)
+
+            self._logger.info("State loaded from V4-DB")
+
+        except Exception as e:
+            self._logger.error(f"Error loading state from V4-DB: {e}")
+            self._logger.info("Starting with fresh state (DB read failed)")
+
+        return metadata
+
+    def _position_row_to_dict(self, p: PositionRow) -> dict[str, Any]:
+        """Convert a PositionRow DTO to the dict shape expected by Position.from_dict."""
+        return {
+            "symbol": p.symbol,
+            "direction": p.direction,
+            "entry_time": p.entry_time,
+            "entry_price": p.entry_price,
+            "current_price": p.current_price,
+            "shares": p.shares,
+            "original_shares": p.original_shares,
+            "stop_loss": p.stop_loss,
+            "trailing_stop": p.trailing_stop,
+            "target": p.target,
+            "entry_commission": p.entry_commission,
+            "at_breakeven": p.at_breakeven,
+            "signal_quality": p.signal_quality,
+            "signal_score": p.signal_score,
+            "atr": p.atr,
+            "highest_price": p.highest_price,
+            "lowest_price": p.lowest_price,
+            "partial_exit_done": p.partial_exit_done,
+            "mae": p.mae,
+            "mfe": p.mfe,
+            "trailing_resets": p.trailing_resets,
+            "multiplier": p.multiplier,
+            "contract_month": p.contract_month,
+            "margin_cost": p.margin_cost,
+            "ib_execution": p.ib_execution,
+            "updated_at": p.updated_at,
+        }
+
+    def _load_state_from_json(
+        self,
+        portfolios: dict[str, Portfolio],
+        initial_capital: float,
+    ) -> dict[str, Any]:
+        """Load state from JSON file into portfolios (legacy path, unchanged).
 
         Args:
             portfolios: Dict of portfolio_key -> Portfolio to populate.
