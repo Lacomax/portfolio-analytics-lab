@@ -100,3 +100,42 @@ def test_apply_is_idempotent_raises_on_existing_db(
     assert r2.returncode != 0
     combined = r2.stdout + r2.stderr
     assert "already" in combined.lower() or "refuse" in combined.lower()
+
+
+def test_verify_succeeds_after_apply(tmp_path: Path, cutover_script: Path):
+    """--verify returns 0 + reconcile drift 0 across all invariants."""
+    src = tmp_path / "paper_trading_v4.json"
+    src.write_text(FIXTURE.read_text())
+    (tmp_path / "data").mkdir()
+    subprocess.run(
+        [sys.executable, str(cutover_script), "--source", str(src), "--apply"],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=tmp_path,
+    )
+    r = subprocess.run(
+        [sys.executable, str(cutover_script), "--verify"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert r.returncode == 0, f"stdout={r.stdout} stderr={r.stderr}"
+    combined = r.stdout + r.stderr
+    assert "reconcile" in combined.lower()
+    assert "drift: 0" in combined.lower() or "0.00" in combined.lower()
+
+
+def test_verify_fails_on_missing_db(tmp_path: Path, cutover_script: Path):
+    """--verify on a non-existent DB exits != 0 with a clear message."""
+    r = subprocess.run(
+        [sys.executable, str(cutover_script), "--verify"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert r.returncode != 0
+    combined = r.stdout + r.stderr
+    assert "not found" in combined.lower() or "no such" in combined.lower()

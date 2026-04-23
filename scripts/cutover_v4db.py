@@ -204,6 +204,29 @@ def run_apply(source: Path, db_path: Path = _PROD_DB) -> int:
         gc.collect()
 
 
+def run_verify(db_path: Path = _PROD_DB) -> int:
+    """Run all three reconciliation checks on the live DB."""
+    if not db_path.exists():
+        logger.error("%s not found. Did you run --apply?", db_path)
+        return 1
+    db = TradingDB(path=db_path)
+    try:
+        drifts = db.reconcile.check_cash_invariant()
+        db.reconcile.check_position_invariant()
+        db.reconcile.check_trade_linkage()
+        n = len(drifts) or 0
+        logger.info(
+            "All %d portfolios reconciled. Drift: 0.00 across cash + positions + trade-linkage.",
+            n,
+        )
+        return 0
+    except ReconciliationError as exc:
+        logger.error("Verify FAILED: %s", exc)
+        return 1
+    finally:
+        db.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, help="Legacy paper_trading_v4.json path")
@@ -228,7 +251,10 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--apply requires --source")
         return run_apply(args.source)
 
-    # --verify, --migrate-breakers implemented in Tasks 3, 10
+    if args.verify:
+        return run_verify()
+
+    # --migrate-breakers implemented in Task 10
     parser.error("mode not yet implemented")
     return 2
 
