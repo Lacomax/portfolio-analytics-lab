@@ -166,6 +166,44 @@ def run_dry_run(source: Path) -> int:
             gc.collect()
 
 
+def run_apply(source: Path, db_path: Path = _PROD_DB) -> int:
+    """Write production DB with cutover seed events + positions + snapshot."""
+    if db_path.exists():
+        existing = TradingDB(path=db_path)
+        try:
+            sums = existing.cash_events.sum_by_portfolio()
+            if sums:
+                logger.error(
+                    "refuse to --apply: %s already populated (%d portfolios). "
+                    "Use --verify to check reconciliation, or remove the DB first.",
+                    db_path,
+                    len(sums),
+                )
+                return 1
+        finally:
+            existing.close()
+            # Force garbage collection to release SQLite handles
+            import gc
+
+            gc.collect()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db = TradingDB(path=db_path)
+    legacy = json.loads(source.read_text())
+    try:
+        for key, portfolio_data in legacy["portfolios"].items():
+            name = portfolio_data.get("name", key.upper())
+            cutover_one_portfolio(db, name, portfolio_data)
+            logger.info("Cutover applied for %s", name)
+        logger.info("Apply OK. DB: %s", db_path)
+        return 0
+    finally:
+        db.close()
+        # Force garbage collection to release SQLite handles
+        import gc
+
+        gc.collect()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, help="Legacy paper_trading_v4.json path")
@@ -185,7 +223,12 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--dry-run requires --source")
         return run_dry_run(args.source)
 
-    # --apply, --verify, --migrate-breakers implemented in Tasks 2, 3, 10
+    if args.apply:
+        if not args.source:
+            parser.error("--apply requires --source")
+        return run_apply(args.source)
+
+    # --verify, --migrate-breakers implemented in Tasks 3, 10
     parser.error("mode not yet implemented")
     return 2
 
