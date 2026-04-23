@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
     from src.paper_trading.portfolio import Portfolio
     from src.persistence.trading_db import TradingDB
-    from src.persistence.trading_db.dtos import PositionRow
+    from src.persistence.trading_db.dtos import PositionRow, SnapshotRow
 
 # File locking for state file (REQUIRED for safe concurrent access)
 try:
@@ -202,6 +202,45 @@ class StateManager:
                         self._logger.warning(
                             f"[{name}] Skipping position {row.symbol} from DB: {e}"
                         )
+
+                # Populate trades for CARVER Kelly sizing continuity (Task 6).
+                # TradeRow.pnl_gross → Trade.pnl (gross);
+                # TradeRow.fees     → Trade.exit_commission (keeps net computable).
+                portfolio.trades = []
+                trade_rows = self._db.trades.get_closed(portfolio=name)
+                for tr in trade_rows:
+                    try:
+                        entry_dt = datetime.fromisoformat(tr.entry_ts)
+                        exit_dt = datetime.fromisoformat(tr.exit_ts)
+                        if tr.entry_price <= 0 or tr.shares <= 0:
+                            continue
+                        pnl_pct = (
+                            (tr.exit_price - tr.entry_price) / tr.entry_price * 100
+                            if tr.direction == "long"
+                            else (tr.entry_price - tr.exit_price) / tr.entry_price * 100
+                        )
+                        portfolio.trades.append(
+                            Trade(
+                                symbol=tr.symbol,
+                                direction=tr.direction,
+                                entry_price=tr.entry_price,
+                                exit_price=tr.exit_price,
+                                shares=tr.shares,
+                                pnl=tr.pnl_gross,
+                                pnl_pct=pnl_pct,
+                                exit_reason=tr.exit_reason,
+                                entry_time=entry_dt,
+                                exit_time=exit_dt,
+                                exit_commission=tr.fees,
+                                mae=tr.mae or 0.0,
+                                mfe=tr.mfe or 0.0,
+                                signal_score=tr.signal_score or 0.0,
+                                signal_quality=tr.signal_quality or "",
+                                multiplier=tr.multiplier,
+                            )
+                        )
+                    except (ValueError, TypeError) as e:
+                        self._logger.warning(f"[{name}] Skipping trade {tr.symbol} from DB: {e}")
 
                 self._validate_portfolio_integrity(portfolio)
 
@@ -553,14 +592,21 @@ class StateManager:
     def save_state(
         self,
         portfolios: dict[str, Portfolio],
-        scan_count: int,
-        current_regime: str,
-        crypto_regime: str,
-        current_vix: float,
-        last_scan_time: datetime | None,
+        scan_count: int = 0,
+        current_regime: str = "UNKNOWN",
+        crypto_regime: str = "UNKNOWN",
+        current_vix: float = 0.0,
+        last_scan_time: datetime | None = None,
         max_retries: int = 3,
     ) -> bool:
         """Save state with retry logic for I/O failures.
+
+        When a ``trading_db`` was supplied at construction the DB branch
+        writes an atomic snapshot+positions record via ``db.transaction()``
+        first.  The JSON path always runs afterward (shadow / rollback safety).
+
+        NaN or non-finite equity in any portfolio raises ``ValueError``
+        immediately, before any I/O attempt.
 
         Args:
             portfolios: All portfolio objects.
@@ -574,6 +620,11 @@ class StateManager:
         Returns:
             True if state was saved successfully, False otherwise.
         """
+        # DB branch: atomic snapshot + positions write. Raises ValueError on
+        # non-finite equity before touching the JSON path.
+        if self._db is not None:
+            self._save_state_to_db(portfolios)
+
         for attempt in range(max_retries):
             try:
                 self._save_state_internal(
@@ -692,6 +743,122 @@ class StateManager:
             )
         except Exception as e:
             self._logger.warning("StateStore shadow write failed (legacy save succeeded): %s", e)
+
+    # =========================================================================
+    # DB SAVE HELPERS
+    # =========================================================================
+
+    def _save_state_to_db(self, portfolios: dict[str, Portfolio]) -> None:
+        """Write snapshot + open positions for every portfolio atomically.
+
+        Raises ``ValueError`` if any portfolio has a non-finite equity or cash
+        value — this must propagate out to callers so they know the save was
+        rejected; the retry loop in ``save_state`` intentionally does NOT
+        catch it.
+        """
+        assert self._db is not None
+        now_iso = datetime.now(UTC).isoformat()
+
+        # Validate before touching the DB — reject the whole batch on any NaN.
+        for name, p in portfolios.items():
+            equity = p.get_equity()
+            if not math.isfinite(equity) or not math.isfinite(p.cash):
+                raise ValueError(
+                    f"{name}: non-finite equity ({equity}) or cash ({p.cash}); refusing DB save"
+                )
+
+        with self._db.transaction() as txn:
+            for name, p in portfolios.items():
+                txn.snapshots.insert(self._portfolio_to_snapshot_row(name, p, now_iso))
+                for sym in p.positions:
+                    txn.positions.upsert(
+                        self._position_to_row(name, sym, p.positions[sym], now_iso)
+                    )
+
+    def _portfolio_to_snapshot_row(self, name: str, p: Portfolio, now_iso: str) -> SnapshotRow:
+        """Build a ``SnapshotRow`` from a live ``Portfolio`` object."""
+        from src.persistence.trading_db.dtos import SnapshotRow as _SnapshotRow
+
+        equity = p.get_equity()
+        realized = p.get_realized_equity() - p.initial_capital
+        unrealized = equity - p.get_realized_equity()
+        drawdown_pct = p.get_drawdown()
+
+        # Exclude partial exits from win/loss counts (mirrors Portfolio.to_dict)
+        full_trades = [t for t in p.trades if not getattr(t, "is_partial", False)]
+        wins = sum(1 for t in full_trades if t.pnl >= 0)
+        losses = len(full_trades) - wins
+
+        cooling: str | None = None
+        if p.cooling_until is not None:
+            cooling = (
+                p.cooling_until.isoformat()
+                if hasattr(p.cooling_until, "isoformat")
+                else str(p.cooling_until)
+            )
+
+        return _SnapshotRow(
+            id=None,
+            portfolio=name,
+            ts=now_iso,
+            equity=float(equity),
+            cash=float(p.cash),
+            realized_pnl=float(realized),
+            unrealized_pnl=float(unrealized),
+            fees_total=float(p.total_commissions),
+            open_positions=len(p.positions),
+            heat_pct=0.0,  # computed upstream; not available here
+            peak_equity=float(p.peak_equity),
+            drawdown_pct=float(drawdown_pct),
+            vix=None,
+            consecutive_losses=int(p.consecutive_losses),
+            cooling_until=cooling,
+            total_trades=len(full_trades),
+            wins=wins,
+            losses=losses,
+            total_commissions=float(p.total_commissions),
+        )
+
+    def _position_to_row(
+        self, portfolio: str, symbol: str, pos: Position, now_iso: str
+    ) -> PositionRow:
+        """Build a ``PositionRow`` from a live ``Position`` object."""
+        from src.persistence.trading_db.dtos import PositionRow as _PositionRow
+
+        entry_iso = (
+            pos.entry_time.isoformat()
+            if pos.entry_time is not None and hasattr(pos.entry_time, "isoformat")
+            else str(pos.entry_time or now_iso)
+        )
+        return _PositionRow(
+            portfolio=portfolio,
+            symbol=symbol,
+            entry_time=entry_iso,
+            direction=pos.direction,
+            entry_price=float(pos.entry_price),
+            current_price=float(pos.current_price) if pos.current_price else float(pos.entry_price),
+            shares=float(pos.shares),
+            original_shares=float(pos.original_shares),
+            stop_loss=float(pos.stop_loss),
+            trailing_stop=float(pos.trailing_stop) if pos.trailing_stop is not None else None,
+            target=float(pos.target),
+            entry_commission=float(pos.entry_commission),
+            at_breakeven=bool(pos.at_breakeven),
+            signal_quality=pos.signal_quality or None,
+            signal_score=float(pos.signal_score),
+            atr=float(pos.atr) if pos.atr else None,
+            highest_price=float(pos.highest_price) if pos.highest_price else None,
+            lowest_price=float(pos.lowest_price) if pos.lowest_price else None,
+            partial_exit_done=bool(pos.partial_exit_done),
+            mae=float(pos.mae) if pos.mae else None,
+            mfe=float(pos.mfe) if pos.mfe else None,
+            trailing_resets=int(pos.trailing_resets),
+            multiplier=float(pos.multiplier),
+            contract_month=pos.contract_month or "",
+            margin_cost=float(pos.margin_cost) if pos.margin_cost else None,
+            ib_execution=pos.ib_execution,
+            updated_at=now_iso,
+        )
 
     # =========================================================================
     # SIGNALS & DECISIONS

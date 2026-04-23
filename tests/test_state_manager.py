@@ -1194,3 +1194,182 @@ class TestLoadStateFromDB:
         assert metadata["scan_count"] == 42
         assert portfolios["conservative"].cash == 8500.0
         assert "AAPL" in portfolios["conservative"].positions
+
+
+# =============================================================================
+# V4-DB path: save_state atomic + load_state trades (Task 6)
+# =============================================================================
+
+
+@pytest.fixture
+def db(tmp_path: Path):
+    """Module-level TradingDB fixture for Task 6 tests."""
+    from src.persistence.trading_db import TradingDB
+
+    d = TradingDB(path=tmp_path / "task6_test.db")
+    try:
+        yield d
+    finally:
+        d.close()
+
+
+class TestSaveStateDB:
+    """save_state writes snapshots + positions atomically via DB transaction."""
+
+    def test_save_state_writes_db_atomically(self, db, tmp_path: Path):
+        """save_state persists positions + snapshot via db.transaction()."""
+        from src.paper_trading.portfolio import Portfolio
+
+        sm = StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+        portfolios = {
+            name: Portfolio(name=name, initial_capital=10000.0)
+            for name in ("CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX")
+        }
+        sm.load_state(portfolios, initial_capital=10000.0)
+        portfolios["HYBRID"].cash = 9500.0
+        portfolios["HYBRID"].peak_equity = 10000.0
+        portfolios["HYBRID"].total_commissions = 5.0
+        sm.save_state(
+            portfolios,
+            scan_count=1,
+            current_regime="BULL",
+            crypto_regime="UNKNOWN",
+            current_vix=18.0,
+            last_scan_time=None,
+        )
+        latest = db.snapshots.latest("HYBRID")
+        assert latest is not None
+        assert latest.cash == 9500.0
+        # equity is computed from cash + positions (no positions → cash == equity)
+        assert latest.equity == 9500.0
+
+    def test_save_state_rolls_back_on_nan_equity(self, db, tmp_path: Path):
+        """NaN equity in any portfolio raises ValueError before writing to DB."""
+        from src.paper_trading.portfolio import Portfolio
+
+        sm = StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+        portfolios = {
+            name: Portfolio(name=name, initial_capital=10000.0)
+            for name in ("CONSERVATIVE", "HYBRID")
+        }
+        sm.load_state(portfolios, initial_capital=10000.0)
+        pre_latest = db.snapshots.latest("HYBRID")
+        # Corrupt HYBRID equity by setting cash to NaN
+        portfolios["HYBRID"].cash = float("nan")
+        with pytest.raises(ValueError):
+            sm._save_state_to_db(portfolios)
+        post_latest = db.snapshots.latest("HYBRID")
+        assert pre_latest == post_latest
+
+
+class TestLoadStateTradesKelly:
+    """_load_state_from_db populates portfolio.trades for CARVER Kelly continuity."""
+
+    def test_load_state_restores_trades_for_kelly(self, db, tmp_path: Path):
+        """portfolio.trades populated from db.trades so Kelly sizing works."""
+        from src.paper_trading.portfolio import Portfolio
+        from src.persistence.trading_db.dtos import TradeRow
+
+        db.trades.insert(
+            TradeRow(
+                id=None,
+                portfolio="HYBRID",
+                symbol="AAPL",
+                direction="long",
+                entry_ts="2026-04-22T10:00:00+00:00",
+                exit_ts="2026-04-22T12:00:00+00:00",
+                duration_hours=2.0,
+                entry_price=150.0,
+                exit_price=155.0,
+                shares=10.0,
+                pnl_gross=50.0,
+                fees=2.0,
+                pnl_net=48.0,
+                exit_reason="TAKE_PROFIT",
+                mae=None,
+                mfe=None,
+                signal_score=None,
+                signal_quality=None,
+                multiplier=1.0,
+                ib_execution=None,
+                signal_id=None,
+                created_at=None,
+            )
+        )
+        sm = StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+        portfolios = {
+            name: Portfolio(name=name, initial_capital=10000.0)
+            for name in ("CONSERVATIVE", "HYBRID")
+        }
+        sm.load_state(portfolios, initial_capital=10000.0)
+        assert len(portfolios["HYBRID"].trades) == 1
+        trade = portfolios["HYBRID"].trades[0]
+        # pnl_gross maps to Trade.pnl (gross); fees split to exit_commission
+        assert trade.pnl == 50.0
+        assert trade.exit_commission == 2.0
+        # Net = pnl - entry_commission - exit_commission == 48.0
+        assert trade.pnl - trade.entry_commission - trade.exit_commission == 48.0
+
+    def test_load_state_no_trades_for_other_portfolios(self, db, tmp_path: Path):
+        """Trades inserted for HYBRID are not visible in CONSERVATIVE."""
+        from src.paper_trading.portfolio import Portfolio
+        from src.persistence.trading_db.dtos import TradeRow
+
+        db.trades.insert(
+            TradeRow(
+                id=None,
+                portfolio="HYBRID",
+                symbol="MSFT",
+                direction="long",
+                entry_ts="2026-04-22T10:00:00+00:00",
+                exit_ts="2026-04-22T11:00:00+00:00",
+                duration_hours=1.0,
+                entry_price=300.0,
+                exit_price=310.0,
+                shares=5.0,
+                pnl_gross=50.0,
+                fees=2.0,
+                pnl_net=48.0,
+                exit_reason="TARGET",
+                mae=None,
+                mfe=None,
+                signal_score=None,
+                signal_quality=None,
+                multiplier=1.0,
+                ib_execution=None,
+                signal_id=None,
+                created_at=None,
+            )
+        )
+        sm = StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+        portfolios = {
+            name: Portfolio(name=name, initial_capital=10000.0)
+            for name in ("CONSERVATIVE", "HYBRID")
+        }
+        sm.load_state(portfolios, initial_capital=10000.0)
+        assert len(portfolios["CONSERVATIVE"].trades) == 0
+        assert len(portfolios["HYBRID"].trades) == 1
