@@ -1,7 +1,8 @@
 """SignalsRepo: validation ported from signal_store.save_signal."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -20,7 +21,7 @@ class FakeSignal:
     stop_loss: float = 145.0
     target: float = 160.0
     risk_reward: float = 2.0
-    timestamp: str = "2026-04-22T10:00:00+00:00"
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     confidence: float = 0.7
     entry_quality: str = "EXCELLENT"
     recommendation: str = "ENTER"
