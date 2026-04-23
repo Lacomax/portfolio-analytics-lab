@@ -1,0 +1,64 @@
+{
+  "portfolios": {
+    "hybrid": {
+      "name": "HYBRID",
+      "initial_capital": 10000.0,
+      "cash": 8520.0,
+      "equity": 10150.0,
+      "total_pnl": 150.0,
+      "total_commissions": 8.5,
+      "peak_equity": 10200.0,
+      "open_positions": 1,
+      "consecutive_losses": 0,
+      "cooling_until": null,
+      "total_trades": 12,
+      "wins": 8,
+      "losses": 4,
+      "position_details": [
+        {
+          "symbol": "AAPL",
+          "direction": "long",
+          "entry_time": "2026-04-21T10:00:00+00:00",
+          "entry_price": 150.0,
+          "current_price": 155.0,
+          "shares": 10.0,
+          "original_shares": 10.0,
+          "stop_loss": 145.0,
+          "trailing_stop": 148.0,
+          "target": 162.0,
+          "entry_commission": 1.0,
+          "at_breakeven": false,
+          "signal_quality": "EXCELLENT",
+          "signal_score": 62.0,
+          "atr": 2.5,
+          "highest_price": 156.0,
+          "lowest_price": 149.0,
+          "partial_exit_done": false,
+          "mae": -1.0,
+          "mfe": 6.0,
+          "trailing_resets": 0,
+          "multiplier": 1.0,
+          "contract_month": "",
+          "margin_cost": 0.0,
+          "ib_execution": null
+        }
+      ]
+    },
+    "conservative": {
+      "name": "CONSERVATIVE",
+      "initial_capital": 10000.0,
+      "cash": 10025.0,
+      "equity": 10025.0,
+      "total_pnl": 25.0,
+      "total_commissions": 3.0,
+      "peak_equity": 10050.0,
+      "open_positions": 0,
+      "consecutive_losses": 1,
+      "cooling_until": null,
+      "total_trades": 5,
+      "wins": 3,
+      "losses": 2,
+      "position_details": []
+    }
+  }
+}
