@@ -45,7 +45,13 @@ def test_api_data_returns_5_portfolios(
     db, state_file = seeded_db_with_json
 
     # Mock IB heartbeat so the function doesn't depend on a real daemon.
-    # Both imports are lazy (inside function body), so patch at the source module.
+    # Both check_ib_heartbeat and StateStore are imported LAZILY inside
+    # build_api_data_response() body (see scripts/serve_dashboard.py ~line 395 for the
+    # `from src.utils.ib_status import check_ib_heartbeat` inside the function).
+    # Lazy imports create symbols only at call-time, so:
+    #   WRONG: patch("scripts.serve_dashboard.check_ib_heartbeat")  -> AttributeError
+    #   RIGHT: patch("src.utils.ib_status.check_ib_heartbeat")      -> patches source
+    # If you add more lazy imports, patch them at their source modules too.
     with (
         patch("src.utils.ib_status.check_ib_heartbeat") as mock_hb,
         patch("src.persistence.store.StateStore") as mock_store,
@@ -63,8 +69,8 @@ def test_api_data_returns_5_portfolios(
     portfolios_dict = data["portfolios"]
     actual_lower = {k.lower() for k in portfolios_dict.keys()}
     expected = {"conservative", "hybrid", "smart", "carver", "max"}
-    assert expected <= actual_lower, (
-        f"Expected portfolios {expected}, got {set(portfolios_dict.keys())}"
+    assert expected == actual_lower, (
+        f"Expected exactly {len(expected)} portfolios {expected}, got {actual_lower}"
     )
 
 
