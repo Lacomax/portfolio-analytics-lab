@@ -908,7 +908,38 @@ class StateManager:
         reason: str = "",
         details: dict[str, Any] | None = None,
     ) -> None:
-        """Log a trading decision to JSONL file."""
+        """Log a trading decision to DB (if configured) and JSONL file.
+
+        When trading_db is set, decisions are written to db.decisions with
+        Python-layer validation. Invalid type/subtype raises ValueError;
+        we log and continue to JSONL (legacy shadow write for rollback safety).
+        """
+        # DB branch: Write to SQLite if configured
+        if self._db is not None:
+            try:
+                # Extract subtype from details if present
+                subtype = None
+                if details and "subtype" in details:
+                    subtype = details["subtype"]
+
+                # Normalize empty portfolio/symbol to None for SCAN decisions
+                portfolio = portfolio_name or None
+                sym = symbol or None
+
+                self._db.decisions.log(
+                    type=decision_type,
+                    portfolio=portfolio,
+                    symbol=sym,
+                    reason=reason or None,
+                    subtype=subtype,
+                    details=details,
+                )
+            except ValueError as e:
+                # VALID_TYPES/VALID_SUBTYPES validation failed.
+                # Legacy behavior: log decision and continue to JSONL.
+                self._logger.warning(f"Decision not written to DB: {e}")
+
+        # Legacy JSONL append (shadow write for rollback safety)
         try:
             # P2-12 FIX: Rotate before logging to prevent unbounded growth
             self._rotate_decisions_file()
