@@ -119,12 +119,15 @@ def _trade_row_to_dict(row: Any) -> dict[str, Any]:
     """Convert a TradeRow dataclass to the dict shape expected by trade formatters.
 
     TradeRow field → formatter dict key mappings:
-    - entry_ts  → entry_time
-    - exit_ts   → exit_time
-    - pnl_net   → pnl  (net; formatter reconstructs gross via +entry_commission+exit_commission)
-    - fees      → exit_commission + entry_commission=0  (preserves pnl+ec+xc == pnl_gross)
-    - mae/mfe   → coerced to 0.0 when None (formatter does arithmetic on them)
-    - pnl_pct   → derived from pnl_net / (entry_price*shares*multiplier)
+    - entry_ts   → entry_time
+    - exit_ts    → exit_time
+    - pnl_gross  → pnl  (project-wide contract: Trade.pnl == GROSS; fees subtracted downstream)
+    - fees       → fees  (single field; entry_commission=0, exit_commission=0 — no split on DB side)
+    - mae/mfe    → coerced to 0.0 when None (formatter does arithmetic on them)
+    - pnl_pct    → derived from pnl_gross / (entry_price*shares*multiplier)
+
+    The format_summary formula pnl + entry_commission + exit_commission == pnl_gross + 0 + 0 == pnl_gross ✓
+    The cmd_metrics formula sum(pnl_gross) - sum(fees) == sum(pnl_net) ✓  (no double-deduction)
     """
     import dataclasses
 
@@ -132,12 +135,11 @@ def _trade_row_to_dict(row: Any) -> dict[str, Any]:
     # Remap timestamp keys
     d["entry_time"] = d.pop("entry_ts", "")
     d["exit_time"] = d.pop("exit_ts", "")
-    # Remap pnl: formatter reads "pnl" as net, and reconstructs gross via commissions
-    d["pnl"] = d.pop("pnl_net", 0.0)
-    # Split fees: attribute everything to exit_commission so gross=pnl+0+fees==pnl_gross
-    fees = d.get("fees", 0.0) or 0.0
+    # pnl = GROSS (project-wide contract: Trade.pnl always gross, fees subtracted downstream)
+    d["pnl"] = d.pop("pnl_gross", 0.0)
+    # No commission split — DB stores a single fees field
     d["entry_commission"] = 0.0
-    d["exit_commission"] = fees
+    d["exit_commission"] = 0.0
     # Coerce None mae/mfe to 0.0 to avoid TypeError in arithmetic
     d["mae"] = d.get("mae") or 0.0
     d["mfe"] = d.get("mfe") or 0.0

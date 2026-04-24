@@ -314,6 +314,11 @@ async def test_cmd_trades_queries_db(seeded_db: TradingDB, tmp_path: Path) -> No
     assert "AAPL" in reply
     # Confirm DB was queried for HYBRID specifically
     assert any(kw.get("portfolio") == "HYBRID" for kw in calls)
+    # Assert gross P&L (50) is shown, not net (48) — catches pnl_net regression.
+    # format_trades_list renders per-trade pnl as f"{pnl:+.0f}" → "+50" for gross,
+    # "+48" for net.  The project-wide contract is Trade.pnl == GROSS.
+    assert "+50" in reply, f"Expected gross P&L '+50' in reply, got: {reply!r}"
+    assert "+48" not in reply, f"Net P&L '+48' must not appear (pnl_net leaked): {reply!r}"
 
 
 @pytest.mark.asyncio
@@ -322,6 +327,9 @@ async def test_cmd_metrics_aggregates_from_db(seeded_db: TradingDB, tmp_path: Pa
     from src.persistence.trading_db.dtos import TradeRow
     from src.telegram.commands_analytics import cmd_metrics
 
+    # Non-zero fees (1.0 per trade) make the gross vs net bug observable:
+    #   buggy (pnl=pnl_net):  total_pnl = sum(pnl_net=[9,-6,2]) - sum(fees=[3]) = 5 - 3 = 2
+    #   fixed (pnl=pnl_gross): total_pnl = sum(pnl_gross=[10,-5,3]) - sum(fees=[3]) = 8 - 3 = 5
     pnl_values = (10.0, -5.0, 3.0)
     for pnl in pnl_values:
         seeded_db.trades.insert(
@@ -337,8 +345,8 @@ async def test_cmd_metrics_aggregates_from_db(seeded_db: TradingDB, tmp_path: Pa
                 exit_price=100.0 + pnl,
                 shares=1.0,
                 pnl_gross=pnl,
-                fees=0.0,
-                pnl_net=pnl,
+                fees=1.0,
+                pnl_net=pnl - 1.0,
                 exit_reason="EXIT",
                 mae=None,
                 mfe=None,
@@ -376,6 +384,9 @@ async def test_cmd_metrics_aggregates_from_db(seeded_db: TradingDB, tmp_path: Pa
     bot._safe_reply.assert_called()
     # Assert DB was queried for HYBRID trades (not just header row)
     assert any(kw.get("portfolio") == "HYBRID" for kw in db_queries)
-    # Assert HYBRID's 3 trades appear in reply (total count visible in output)
     reply: str = bot._safe_reply.call_args[0][1]
-    assert "3" in reply or "HYB" in reply
+    # Assert total_pnl == $5 (gross sum 8 - fees 3 = 5), NOT $2 (which would indicate
+    # pnl_net regression: net_sum 5 - fees 3 = 2).  Catches double-deduction bug.
+    assert "$+5" in reply or "+5.00" in reply or " +5 " in reply or "$5" in reply, (
+        f"Expected net total_pnl '$+5' (gross=8, fees=3) in reply, got: {reply!r}"
+    )
