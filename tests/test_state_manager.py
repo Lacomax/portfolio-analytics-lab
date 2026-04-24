@@ -749,13 +749,13 @@ class TestSaveState:
 
 
 class TestValidatePortfolioIntegrity:
-    def test_negative_cash_reset(self, sm: StateManager):
-        """Negative cash is reset to $0 (not initial_capital to avoid phantom equity)."""
+    def test_negative_cash_raises_error(self, sm: StateManager):
+        """Negative cash raises ValueError (bug #194 structural fix — no silent clip)."""
         portfolio = Portfolio("TEST", initial_capital=10000.0)
         portfolio.cash = -500.0
 
-        sm._validate_portfolio_integrity(portfolio)
-        assert portfolio.cash == 0.0
+        with pytest.raises(ValueError, match="negative cash"):
+            sm._validate_portfolio_integrity(portfolio)
 
     def test_peak_equity_updated_if_below_current(self, sm: StateManager):
         """Peak equity is updated if below current equity."""

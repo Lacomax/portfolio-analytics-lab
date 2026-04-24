@@ -103,3 +103,20 @@ def test_paper_trader_reconcile_passes_on_clean_db(db: TradingDB, tmp_path: Path
         trading_db=db,
     )
     assert trader is not None
+
+
+def test_validate_portfolio_integrity_no_silent_clip(tmp_path: Path) -> None:
+    """Negative cash must NOT be silently clipped — must raise ValueError."""
+    from src.paper_trading.portfolio import Portfolio
+    from src.paper_trading.state_manager import StateManager
+
+    sm = StateManager(
+        state_file=tmp_path / "state.json",
+        heartbeat_file=tmp_path / "heartbeat.json",
+        decisions_file=tmp_path / "decisions.jsonl",
+        signals_file=tmp_path / "signals.json",
+    )
+    p = Portfolio(name="HYBRID", initial_capital=10000.0)
+    p.cash = -500.0  # corruption
+    with pytest.raises(ValueError, match="negative cash"):
+        sm._validate_portfolio_integrity(p)

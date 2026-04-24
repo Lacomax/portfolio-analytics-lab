@@ -507,7 +507,7 @@ class StateManager:
         2. Equity = cash + sum(position values) must be consistent
         3. Peak equity should be >= current equity
         """
-        # Check 1: Cash must be non-negative (bug #194 diagnostics — v3.133.2)
+        # Check 1: Cash must be non-negative (bug #194 structural fix — v3.135.0)
         if portfolio.cash < 0:
             clipped_amount = abs(portfolio.cash)
             n_open = len(portfolio.positions)
@@ -527,8 +527,8 @@ class StateManager:
                 f"{t.symbol}({t.pnl:+.2f}/{t.exit_reason[:12]})" for t in portfolio.trades[-5:]
             ]
             self._logger.error(
-                "[%s] NEGATIVE CASH CLIP (bug #194) — cash=$%.2f → $0.00 "
-                "(LOSING $%.2f permanently). "
+                "[%s] NEGATIVE CASH DETECTED (bug #194) — cash=$%.2f "
+                "(DRIFT $%.2f). "
                 "Open positions: %d (entry cost locked: $%.2f). "
                 "Realized: $%+.2f (fees $%.2f). Peak equity: $%.2f. "
                 "Last 5 trades: %s. "
@@ -544,7 +544,11 @@ class StateManager:
                 peak_eq,
                 last_trades,
             )
-            portfolio.cash = 0.0
+            raise ValueError(
+                f"{portfolio.name}: negative cash {portfolio.cash:.2f}. "
+                "Refusing silent clip (bug #194 structural fix). "
+                "Inspect decisions log + cash_events table to find the drift."
+            )
 
         # Check 2: Validate equity consistency
         # Must use IDENTICAL formula as Portfolio.get_equity() to avoid false warnings
