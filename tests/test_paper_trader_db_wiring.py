@@ -49,13 +49,13 @@ def _seed_reconcile_drift(db: TradingDB) -> None:
     )
 
 
-def _seed_clean_state(db: TradingDB) -> None:
+def _seed_clean_state(db: TradingDB, portfolio: str = "HYBRID") -> None:
     """Clean state: cash matches snapshot."""
-    db.cash_events.record(portfolio="HYBRID", delta_cash=10000.0, reason="INITIAL")
+    db.cash_events.record(portfolio=portfolio, delta_cash=10000.0, reason="INITIAL")
     db.snapshots.insert(
         SnapshotRow(
             id=None,
-            portfolio="HYBRID",
+            portfolio=portfolio,
             ts="2026-04-23T10:00:00+00:00",
             equity=10000.0,
             cash=10000.0,
@@ -155,54 +155,8 @@ def test_scan_cycle_writes_snapshot(db: TradingDB, tmp_path: Path) -> None:
     from src.paper_trading.state_manager import StateManager
 
     # Seed initial cash and snapshots for CONSERVATIVE and HYBRID
-    db.cash_events.record(portfolio="CONSERVATIVE", delta_cash=10000.0, reason="INITIAL")
-    db.snapshots.insert(
-        SnapshotRow(
-            id=None,
-            portfolio="CONSERVATIVE",
-            ts="2026-04-23T10:00:00+00:00",
-            equity=10000.0,
-            cash=10000.0,
-            realized_pnl=0.0,
-            unrealized_pnl=0.0,
-            fees_total=0.0,
-            open_positions=0,
-            heat_pct=0.0,
-            peak_equity=10000.0,
-            drawdown_pct=0.0,
-            vix=None,
-            consecutive_losses=0,
-            cooling_until=None,
-            total_trades=0,
-            wins=0,
-            losses=0,
-            total_commissions=0.0,
-        )
-    )
-    db.cash_events.record(portfolio="HYBRID", delta_cash=10000.0, reason="INITIAL")
-    db.snapshots.insert(
-        SnapshotRow(
-            id=None,
-            portfolio="HYBRID",
-            ts="2026-04-23T10:00:00+00:00",
-            equity=10000.0,
-            cash=10000.0,
-            realized_pnl=0.0,
-            unrealized_pnl=0.0,
-            fees_total=0.0,
-            open_positions=0,
-            heat_pct=0.0,
-            peak_equity=10000.0,
-            drawdown_pct=0.0,
-            vix=None,
-            consecutive_losses=0,
-            cooling_until=None,
-            total_trades=0,
-            wins=0,
-            losses=0,
-            total_commissions=0.0,
-        )
-    )
+    _seed_clean_state(db, portfolio="CONSERVATIVE")
+    _seed_clean_state(db, portfolio="HYBRID")
 
     # Create StateManager with trading_db wiring
     sm = StateManager(
@@ -220,19 +174,21 @@ def test_scan_cycle_writes_snapshot(db: TradingDB, tmp_path: Path) -> None:
     }
     sm.load_state(portfolios, initial_capital=10000.0)
 
-    # Verify initial snapshots were loaded correctly
+    # Verify initial snapshots were loaded correctly + capture ids
+    initial_ids: dict[str, int | None] = {}
     for p_name in ("CONSERVATIVE", "HYBRID"):
         initial_snapshot = db.snapshots.latest(p_name)
         assert initial_snapshot is not None
         assert initial_snapshot.cash == 10000.0
         assert initial_snapshot.equity == 10000.0
+        initial_ids[p_name] = initial_snapshot.id
 
-    # Simulate a mini trading cycle: verify cash is still 10k
+    # Persist state without position changes (no trade simulated)
     portfolios["CONSERVATIVE"].cash = 10000.0  # no change
     portfolios["HYBRID"].cash = 10000.0  # no change
     sm.save_state(portfolios, scan_count=1)
 
-    # Assert new snapshots were written for each portfolio
+    # Assert new snapshots were written for each portfolio (strictly newer id)
     for p_name in ("CONSERVATIVE", "HYBRID"):
         new_snapshot = db.snapshots.latest(p_name)
         assert new_snapshot is not None
@@ -240,6 +196,10 @@ def test_scan_cycle_writes_snapshot(db: TradingDB, tmp_path: Path) -> None:
             f"{p_name}: cash should be preserved from initial seeding"
         )
         assert new_snapshot.equity == 10000.0
+        # Proves save_state wrote a NEW row, not just that latest still exists
+        assert new_snapshot.id != initial_ids[p_name], (
+            f"{p_name}: new snapshot should have a fresh id after save_state"
+        )
 
 
 def test_transactional_rollback_on_mid_scan_error(db: TradingDB, tmp_path: Path) -> None:
