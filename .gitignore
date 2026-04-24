@@ -145,3 +145,11 @@ nul
 /MULTI_REGIME_*.md
 /ABSOLUTE_FINAL_*.md
 IBCWin-3.23.0/
+
+# V4-DB (Phase 2)
+/data/trading.db
+/data/trading.db-wal
+/data/trading.db-shm
+/backups/
+/archive/data_v4_pre_db/*
+!/archive/data_v4_pre_db/README.md
