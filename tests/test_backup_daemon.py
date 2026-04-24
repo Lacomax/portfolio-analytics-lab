@@ -82,5 +82,5 @@ def test_retention_keeps_correct_count(tmp_path: Path) -> None:
 
     prune_old_backups(backups_dir, keep_daily=7)
 
-    remaining = list(backups_dir.iterdir())
+    remaining = list(backups_dir.glob("trading_db_*.db*"))
     assert len(remaining) == 7, f"Expected 7 files, got {len(remaining)}"

@@ -20,6 +20,8 @@ from src.persistence.trading_db.connection import create_connection
 
 logger = logging.getLogger(__name__)
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
 
 def perform_backup(*, source: Path, dest: Path, compress: bool = True) -> Path:
     """Hot-copy *source* DB to *dest* using ``sqlite3.Connection.backup()``.
@@ -53,16 +55,18 @@ def perform_backup(*, source: Path, dest: Path, compress: bool = True) -> Path:
     try:
         dst_conn = sqlite3.connect(str(tmp_dest))
         try:
-            src_conn.backup(dst_conn)  # type: ignore[attr-defined]
+            src_conn.backup(dst_conn)
         finally:
             dst_conn.close()
     finally:
         src_conn.close()
 
     if compress:
-        with tmp_dest.open("rb") as f_in, gzip.open(dest, "wb") as f_out:
-            shutil.copyfileobj(f_in, f_out)
-        tmp_dest.unlink()
+        try:
+            with tmp_dest.open("rb") as f_in, gzip.open(dest, "wb") as f_out:
+                shutil.copyfileobj(f_in, f_out)
+        finally:
+            tmp_dest.unlink(missing_ok=True)
     else:
         # .replace() is atomic cross-platform and overwrites dest if present
         tmp_dest.replace(dest)
@@ -93,7 +97,7 @@ def prune_old_backups(
     """
     if not backups_dir.exists():
         return
-    all_backups = sorted(backups_dir.iterdir(), reverse=True)
+    all_backups = sorted(backups_dir.glob("trading_db_*.db*"), reverse=True)
     for p in all_backups[keep_daily:]:
         p.unlink()
 
@@ -110,11 +114,11 @@ def daily_backup() -> Path:
     Path
         Path to the newly created backup file.
     """
-    source = Path("data/trading.db")
+    source = PROJECT_ROOT / "data" / "trading.db"
     date_tag = datetime.now(UTC).strftime("%Y%m%d_%H%M")
-    dest = Path("backups") / f"trading_db_{date_tag}.db.gz"
+    dest = PROJECT_ROOT / "backups" / f"trading_db_{date_tag}.db.gz"
     result = perform_backup(source=source, dest=dest, compress=True)
-    prune_old_backups(Path("backups"))
+    prune_old_backups(PROJECT_ROOT / "backups")
     logger.info("Backup written: %s", result)
     return result
 
