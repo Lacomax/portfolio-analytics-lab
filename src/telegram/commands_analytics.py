@@ -451,7 +451,7 @@ async def cmd_metrics(
             portfolios_data: dict[str, Any] = {}
             for pf_upper in paper_keys_upper:
                 pf_lower = pf_upper.lower()
-                rows = db.trades.get_closed(portfolio=pf_upper)
+                rows = db.trades.get_closed(portfolio=pf_upper, limit=10_000)
                 portfolios_data[pf_lower] = {
                     "trades_history": [_trade_row_to_dict(r) for r in rows],
                 }

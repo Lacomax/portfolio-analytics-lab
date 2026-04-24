@@ -1144,7 +1144,7 @@ async def cmd_trades(
                 wins_t = int(counters.get("wins", 0))
                 losses_t = int(counters.get("losses", 0))
                 win_rate_t = (wins_t / total_t * 100) if total_t > 0 else 0.0
-                rows = db.trades.get_closed(portfolio=pf_upper)
+                rows = db.trades.get_closed(portfolio=pf_upper, limit=10_000)
                 portfolios[pf_lower] = {
                     "total_trades": total_t,
                     "wins": wins_t,
