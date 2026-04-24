@@ -465,3 +465,115 @@ async def test_cmd_signals_reads_from_db(seeded_db: TradingDB, tmp_path: Path) -
     assert "EURUSD" in reply, f"Expected 'EURUSD' in reply, got: {reply!r}"
     # Score +65 must render — proves adapter field mapping is correct.
     assert "+65" in reply, f"Expected score '+65' in reply, got: {reply!r}"
+
+
+# =========================================================================
+# Task 18: /close validates position via DB→JSON dual-write
+# =========================================================================
+
+
+@pytest.mark.asyncio
+async def test_cmd_close_validates_against_db(
+    seeded_db: TradingDB, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """/close SYMBOL queues close request after DB→JSON dual-write seeds the position."""
+    import json as _json
+    from datetime import UTC, datetime
+    from typing import cast
+
+    from src.core.types import Position
+    from src.paper_trading.portfolio import Portfolio
+    from src.paper_trading.state_manager import StateManager
+    from src.persistence.store import StateStore
+
+    state_file = tmp_path / "state.json"
+    sm = StateManager(
+        state_file=state_file,
+        heartbeat_file=tmp_path / "heartbeat.json",
+        decisions_file=tmp_path / "decisions.jsonl",
+        signals_file=tmp_path / "signals.json",
+        trading_db=seeded_db,
+    )
+
+    # Production code uses lowercase keys: "hybrid"
+    portfolios: dict[str, Portfolio] = {
+        "hybrid": Portfolio(name="HYBRID", initial_capital=10000.0),
+    }
+    sm.load_state(portfolios, initial_capital=10000.0)
+
+    # Seed an AAPL position (same pattern as test_cmd_positions_reads_from_db)
+    portfolios["hybrid"].positions["AAPL"] = Position(
+        symbol="AAPL",
+        direction="long",
+        entry_price=150.0,
+        shares=10.0,
+        stop_loss=145.0,
+        target=165.0,
+        entry_time=datetime(2026, 4, 23, 10, 0, 0, tzinfo=UTC),
+        current_price=152.0,
+    )
+
+    # Dual-write: DB row + JSON shadow produced together
+    sm.save_state(portfolios, scan_count=1)
+    assert state_file.exists(), "save_state must produce JSON shadow"
+
+    # Redirect close_queue StateStore to tmp_path so the test is isolated
+    # (same pattern as _isolate_close_queue in test_exit_pipeline.py)
+    monkeypatch.setattr("src.utils.close_queue._STORE", StateStore(tmp_path / "state"))
+    monkeypatch.setattr(
+        "src.utils.close_queue._LEGACY_PAPER_FILE", tmp_path / "close_requests.json"
+    )
+    monkeypatch.setattr(
+        "src.utils.close_queue._LEGACY_IB_FILE", tmp_path / "ib_close_requests.json"
+    )
+
+    # Redirect STATE_FILE used by cmd_close to our seeded state file
+    import src.telegram.commands_actions as actions_module
+
+    monkeypatch.setattr(actions_module, "STATE_FILE", state_file)
+
+    # Patch async_read_json in telegram_daemon so the handler reads our tmp file
+    async def _fake_async_read_json(path: Path) -> dict[str, object]:
+        if path.exists():
+            return cast(dict[str, object], _json.loads(path.read_text(encoding="utf-8")))
+        return {}
+
+    monkeypatch.setattr("telegram_daemon.async_read_json", _fake_async_read_json)
+
+    # Build bot mock — IB disconnected so handler takes the paper path
+    bot = MagicMock()
+    bot._has_message = MagicMock(return_value=True)
+    bot._is_authorized = MagicMock(return_value=True)
+    bot._safe_reply = AsyncMock()
+    bot._invalidate_state_cache = AsyncMock()
+    bot._check_ib_v4_heartbeat = MagicMock(return_value=(False, None))
+    bot._read_ib_live_v4_state = AsyncMock(return_value=None)
+
+    # Build update with /close AAPL HYBRID message text
+    update = MagicMock()
+    update.message.text = "/close AAPL HYBRID"
+
+    ctx = MagicMock()
+
+    from src.telegram.commands_actions import cmd_close
+
+    await cmd_close(update, ctx, bot)
+
+    # Handler must have replied
+    bot._safe_reply.assert_called()
+    reply: str = bot._safe_reply.call_args[0][1]
+
+    # Reply must confirm the close was queued (not an error)
+    assert "Close request queued" in reply, f"Expected close-queued reply, got: {reply!r}"
+    assert "AAPL" in reply, f"Expected AAPL in reply, got: {reply!r}"
+    assert "HYBRID" in reply, f"Expected HYBRID in reply, got: {reply!r}"
+
+    # Verify close request landed in the StateStore-backed queue
+    from src.utils.close_queue import drain_paper_close_requests
+
+    queued = drain_paper_close_requests()
+    assert len(queued) == 1, f"Expected exactly 1 queued request, got: {queued}"
+    req = queued[0]
+    assert req["symbol"] == "AAPL", f"Wrong symbol in request: {req}"
+    assert req["portfolio"] == "hybrid", f"Expected lowercase 'hybrid', got: {req}"
+    assert req["reason"] == "MANUAL_TELEGRAM", f"Wrong reason in request: {req}"
