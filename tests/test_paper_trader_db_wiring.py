@@ -120,3 +120,118 @@ def test_validate_portfolio_integrity_no_silent_clip(tmp_path: Path) -> None:
     p.cash = -500.0  # corruption
     with pytest.raises(ValueError, match="negative cash"):
         sm._validate_portfolio_integrity(p)
+
+
+def test_position_events_throttled_trail_updates() -> None:
+    """Trailing stop updates within 0.5% threshold are NOT logged."""
+    from src.persistence.trading_db.repositories.position_events import should_log_trail
+
+    # Within 0.5% threshold -> False (0.3% < 0.5%)
+    assert should_log_trail(stop_before=95.0, stop_after=95.3, entry_price=100.0) is False
+
+    # Beyond 0.5% threshold -> True (0.6% > 0.5%)
+    assert should_log_trail(stop_before=95.0, stop_after=95.6, entry_price=100.0) is True
+
+    # First trail (stop_before is None) -> True (always noteworthy)
+    assert should_log_trail(stop_before=None, stop_after=95.0, entry_price=100.0) is True
+
+    # Symmetric downward (negative change also checks threshold) -> True (0.6% > 0.5%)
+    assert should_log_trail(stop_before=95.6, stop_after=95.0, entry_price=100.0) is True
+
+    # Exactly at threshold (0.5%) -> False (not strictly greater)
+    assert should_log_trail(stop_before=95.5, stop_after=95.0, entry_price=100.0) is False
+
+
+def test_scan_cycle_writes_snapshot(db: TradingDB, tmp_path: Path) -> None:
+    """After state save, a new snapshot row appears for each portfolio with cash preserved."""
+    from src.paper_trading.portfolio import Portfolio
+    from src.paper_trading.state_manager import StateManager
+
+    # Seed initial cash and snapshot for HYBRID
+    _seed_clean_state(db)
+
+    # Create StateManager with trading_db wiring
+    sm = StateManager(
+        state_file=tmp_path / "state.json",
+        heartbeat_file=tmp_path / "heartbeat.json",
+        decisions_file=tmp_path / "decisions.jsonl",
+        signals_file=tmp_path / "signals.json",
+        trading_db=db,
+    )
+
+    # Load state into a Portfolio object (mutates in place)
+    portfolios = {
+        "HYBRID": Portfolio(name="HYBRID", initial_capital=10000.0),
+    }
+    sm.load_state(portfolios, initial_capital=10000.0)
+
+    # Verify initial snapshot was loaded correctly
+    initial_snapshot = db.snapshots.latest("HYBRID")
+    assert initial_snapshot is not None
+    assert initial_snapshot.cash == 10000.0
+    assert initial_snapshot.equity == 10000.0
+
+    # Simulate a mini trading cycle: verify cash is still 10k
+    portfolios["HYBRID"].cash = 10000.0  # no change
+    sm.save_state(portfolios, scan_count=1)
+
+    # Assert new snapshot was written
+    new_snapshot = db.snapshots.latest("HYBRID")
+    assert new_snapshot is not None
+    assert new_snapshot.cash == 10000.0, "Cash should be preserved from initial seeding"
+    assert new_snapshot.equity == 10000.0
+    # The new snapshot should be strictly later in the DB
+    assert new_snapshot.ts > initial_snapshot.ts or new_snapshot.id > initial_snapshot.id
+
+
+def test_transactional_rollback_on_mid_scan_error(db: TradingDB, tmp_path: Path) -> None:
+    """If save_state raises ValueError mid-operation, DB snapshot state is unchanged."""
+    from src.paper_trading.portfolio import Portfolio
+    from src.paper_trading.state_manager import StateManager
+
+    # Seed initial state
+    _seed_clean_state(db)
+
+    sm = StateManager(
+        state_file=tmp_path / "state.json",
+        heartbeat_file=tmp_path / "heartbeat.json",
+        decisions_file=tmp_path / "decisions.jsonl",
+        signals_file=tmp_path / "signals.json",
+        trading_db=db,
+    )
+
+    # Load initial state
+    portfolios = {
+        "HYBRID": Portfolio(name="HYBRID", initial_capital=10000.0),
+    }
+    sm.load_state(portfolios, initial_capital=10000.0)
+
+    # Capture the pre-error snapshot
+    pre_snapshot = db.snapshots.latest("HYBRID")
+    assert pre_snapshot is not None
+    pre_snapshot_id = pre_snapshot.id
+    pre_count = (
+        db.snapshots._conn()
+        .execute("SELECT COUNT(*) FROM snapshots WHERE portfolio = 'HYBRID'")
+        .fetchone()[0]
+    )
+
+    # Corrupt the portfolio: set cash to NaN
+    # NaN triggers the ValueError in _save_state_to_db (non-finite check)
+    portfolios["HYBRID"].cash = float("nan")
+
+    # Attempt to save — expect ValueError from non-finite check
+    with pytest.raises(ValueError, match="non-finite"):
+        sm.save_state(portfolios, scan_count=2)
+
+    # Verify DB state is unchanged: same snapshot count, same latest
+    post_count = (
+        db.snapshots._conn()
+        .execute("SELECT COUNT(*) FROM snapshots WHERE portfolio = 'HYBRID'")
+        .fetchone()[0]
+    )
+    post_snapshot = db.snapshots.latest("HYBRID")
+
+    assert post_count == pre_count, "Snapshot table should not have new rows after rollback"
+    assert post_snapshot.id == pre_snapshot_id, "Latest snapshot ID should be unchanged"
+    assert post_snapshot.ts == pre_snapshot.ts, "Timestamp should be identical"
