@@ -878,8 +878,38 @@ class StateManager:
         total_scanned: int = 0,
     ) -> None:
         """Save scanned signals (StateStore ``signals/v4``)."""
+        from dataclasses import dataclass
+
         from src.persistence.store import StateStore
 
+        # DB branch (Phase 2): write to V4-DB signals repo
+        if self._db is not None:
+
+            @dataclass
+            class _SignalAdapter:
+                """Adapter to make dict[str, Any] compatible with SignalLike."""
+
+                symbol: str
+                score: float
+                direction: str
+                price: float
+                stop_loss: float
+                target: float
+                risk_reward: float
+                timestamp: Any
+                confidence: float
+                entry_quality: str
+                recommendation: str
+
+            for sig_dict in signals:
+                try:
+                    sig_obj = _SignalAdapter(**sig_dict)
+                    self._db.signals.save(sig_obj)
+                except Exception:
+                    # Defensive: don't crash on signal save failure
+                    pass
+
+        # Existing legacy path (unchanged):
         try:
             data = {
                 "timestamp": datetime.now(tz=UTC).isoformat(),
