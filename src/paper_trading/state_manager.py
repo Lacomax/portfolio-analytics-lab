@@ -764,19 +764,19 @@ class StateManager:
         now_iso = datetime.now(UTC).isoformat()
 
         # Validate before touching the DB — reject the whole batch on any NaN.
-        for name, p in portfolios.items():
+        for p in portfolios.values():
             equity = p.get_equity()
             if not math.isfinite(equity) or not math.isfinite(p.cash):
                 raise ValueError(
-                    f"{name}: non-finite equity ({equity}) or cash ({p.cash}); refusing DB save"
+                    f"{p.name}: non-finite equity ({equity}) or cash ({p.cash}); refusing DB save"
                 )
 
         with self._db.transaction() as txn:
-            for name, p in portfolios.items():
-                txn.snapshots.insert(self._portfolio_to_snapshot_row(name, p, now_iso))
+            for p in portfolios.values():
+                txn.snapshots.insert(self._portfolio_to_snapshot_row(p.name, p, now_iso))
                 for sym in p.positions:
                     txn.positions.upsert(
-                        self._position_to_row(name, sym, p.positions[sym], now_iso)
+                        self._position_to_row(p.name, sym, p.positions[sym], now_iso)
                     )
 
     def _portfolio_to_snapshot_row(self, name: str, p: Portfolio, now_iso: str) -> SnapshotRow:

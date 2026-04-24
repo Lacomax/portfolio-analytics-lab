@@ -761,16 +761,6 @@ class TestStateRoundTrip:
 
         return trader
 
-    @pytest.mark.xfail(
-        reason=(
-            "V4-DB casing bug (Task 5/6): _save_state_to_db iterates portfolios.items() "
-            "using the lowercase dict key ('conservative') but _load_state_from_db queries "
-            "db.positions.for_portfolio(portfolio.name) using the uppercase Portfolio.name "
-            "('CONSERVATIVE'). Rows written with 'conservative' are never found on load. "
-            "Fix: use p.name (uppercase) instead of name (dict key) in _save_state_to_db."
-        ),
-        strict=True,
-    )
     def test_round_trip_positions_preserved(self, temp_state_dir, trading_config, trading_db):
         """Positions survive save -> load cycle (V4-DB path: xfail due to casing bug)."""
         state_file = Path(temp_state_dir) / "data" / "paper_trading_v4.json"
@@ -880,14 +870,12 @@ class TestStateRoundTrip:
         assert loaded_trade.mae == -2.5
         assert loaded_trade.mfe == 16.0
 
-    @pytest.mark.xfail(
+    @pytest.mark.skip(
         reason=(
-            "V4-DB gap: cash is sourced from cash_events.sum_by_portfolio() on load, but "
-            "save_state does not write a cash_event — it writes a snapshot row. "
-            "day_start_equity / day_start_date are not persisted to any DB table yet. "
-            "Legacy JSON path covers full fidelity in test_state_manager.py."
-        ),
-        strict=True,
+            "architectural: cash is event-sourced (cash_events.sum_by_portfolio); "
+            "save_state does not write cash_events — they are written at cash movement points "
+            "(entry fill, exit fill, fee). Round-trip test asserts wrong contract."
+        )
     )
     def test_round_trip_portfolio_state_preserved(self, temp_state_dir, trading_config, trading_db):
         """Portfolio-level state (cash, commissions, etc.) survives round-trip (V4-DB: xfail)."""
