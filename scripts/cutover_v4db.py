@@ -227,6 +227,63 @@ def run_verify(db_path: Path = _PROD_DB) -> int:
         db.close()
 
 
+def run_migrate_breakers(
+    breakers_dir: Path = Path("data/state/breakers"),
+    db_path: Path = _PROD_DB,
+) -> int:
+    """Seed breaker_events from StateStore breakers/*.json files.
+
+    Each file represents a portfolio's breaker state. If tripped_at is set
+    and reset_at is None, emit a TRIPPED event.
+
+    Note: the current production breaker files (cb_state.json,
+    circuit_breaker_state.json) use a different schema and will be
+    skipped by the ``tripped_at`` guard — this is correct. The migration
+    is a no-op when no active TRIPPED states exist.
+    """
+    if not db_path.exists():
+        logger.error("%s not found. --apply first.", db_path)
+        return 1
+    if not breakers_dir.exists():
+        logger.info("No breakers directory (%s). Nothing to migrate.", breakers_dir)
+        return 0
+    db = TradingDB(path=db_path)
+    try:
+        migrated = 0
+        for p in breakers_dir.glob("*.json"):
+            try:
+                data = json.loads(p.read_text())
+            except (json.JSONDecodeError, OSError) as exc:
+                logger.warning("Skipping %s: %s", p.name, exc)
+                continue
+            if not isinstance(data, dict):
+                continue
+            if data.get("tripped_at") and not data.get("reset_at"):
+                portfolio = p.stem.upper()
+                try:
+                    db.breaker_events.record(
+                        portfolio=portfolio,
+                        breaker_type=data["breaker_type"],
+                        state="TRIPPED",
+                        reason=data.get("reason", "cutover migration"),
+                        metadata={
+                            "source": "StateStore",
+                            "tripped_at": data["tripped_at"],
+                            "cutover": True,
+                        },
+                    )
+                    migrated += 1
+                except (ValueError, KeyError) as exc:
+                    logger.warning("Skipping %s: invalid breaker data — %s", p.name, exc)
+        logger.info("Migrated %d breaker records.", migrated)
+        return 0
+    finally:
+        db.close()
+        import gc
+
+        gc.collect()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, help="Legacy paper_trading_v4.json path")
@@ -254,7 +311,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.verify:
         return run_verify()
 
-    # --migrate-breakers implemented in Task 10
+    if args.migrate_breakers:
+        return run_migrate_breakers()
+
+    # Should be unreachable — argparse requires exactly one mode flag
     parser.error("mode not yet implemented")
     return 2
 

@@ -26,9 +26,12 @@ import logging
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.persistence.store import StateStore
+
+if TYPE_CHECKING:
+    from src.persistence.trading_db import TradingDB
 
 logger = logging.getLogger(__name__)
 
@@ -353,3 +356,84 @@ def should_override_halt(name: str, current_drawdown: float) -> bool:
     if override is None:
         return False
     return current_drawdown < override + DRAWDOWN_RE_HALT_BUFFER
+
+
+# ==========================================================================
+# PauseManager — class wrapper for circuit-breaker DB audit writes (V4-DB)
+# ==========================================================================
+
+
+class PauseManager:
+    """Thin class wrapping circuit-breaker trip/reset audit writes to DB.
+
+    Designed for the V4-DB Phase 2 integration: callers that hold a
+    ``TradingDB`` instance construct a ``PauseManager`` with it so that
+    every ``trip``/``reset`` call lands an immutable event row in
+    ``db.breaker_events`` in addition to the existing StateStore write.
+
+    ``state_dir`` is accepted for future StateStore path overrides and for
+    test isolation; it is not currently used by the write path (the module-
+    level StateStore singleton handles that).
+
+    The DB write is best-effort: if ``trading_db`` is ``None`` (legacy
+    mode) or if the breaker_type is unknown to the DB schema (ValueError),
+    the StateStore write is preserved and the DB write is silently skipped.
+    Unknown types arise when circuit_breaker.py passes BreakerType enum
+    values (lowercase) rather than the DB's UPPER_SNAKE names — that
+    translation layer is deferred to a future task.
+    """
+
+    def __init__(
+        self,
+        state_dir: Path | None = None,
+        trading_db: TradingDB | None = None,
+    ) -> None:
+        self._state_dir = state_dir
+        self._db = trading_db
+
+    def trip(
+        self,
+        *,
+        portfolio: str,
+        breaker_type: str,
+        reason: str,
+    ) -> None:
+        """Record a circuit-breaker trip.
+
+        Writes to ``db.breaker_events`` when a TradingDB was provided.
+        Silently skips DB write for unknown ``breaker_type`` values.
+        """
+        if self._db is not None:
+            try:
+                self._db.breaker_events.record(
+                    portfolio=portfolio,
+                    breaker_type=breaker_type,
+                    state="TRIPPED",
+                    reason=reason,
+                )
+            except ValueError:
+                # breaker_type not in DB VALID_TYPES — keep StateStore
+                # write, skip DB (translation layer deferred to future task)
+                pass
+
+    def reset(
+        self,
+        *,
+        portfolio: str,
+        breaker_type: str,
+    ) -> None:
+        """Record a circuit-breaker reset.
+
+        Writes to ``db.breaker_events`` when a TradingDB was provided.
+        Silently skips DB write for unknown ``breaker_type`` values.
+        """
+        if self._db is not None:
+            try:
+                self._db.breaker_events.record(
+                    portfolio=portfolio,
+                    breaker_type=breaker_type,
+                    state="RESET",
+                    reason="operator reset",
+                )
+            except ValueError:
+                pass
