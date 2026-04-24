@@ -146,7 +146,6 @@ async def test_cmd_status_reads_from_db(
         return cast(dict[str, object], _json.loads(state_file.read_text(encoding="utf-8")))
 
     bot = MagicMock()
-    bot.state_file = state_file
     bot._has_message = MagicMock(return_value=True)
     bot._is_authorized = MagicMock(return_value=True)
     bot._check_rate_limit = AsyncMock(return_value=True)
@@ -162,7 +161,7 @@ async def test_cmd_status_reads_from_db(
 
     bot._safe_reply.assert_called_once()
     reply: str = bot._safe_reply.call_args[0][1]
-    assert "HYBRID" in reply or "10,000" in reply or "$10" in reply
+    assert reply == "HYBRID: $10,000"
 
 
 @pytest.mark.asyncio
@@ -208,6 +207,12 @@ async def test_cmd_positions_reads_from_db(
     # Monkeypatch module-level STATE_FILE used by cmd_positions
     monkeypatch.setattr("src.telegram.commands_basic.STATE_FILE", state_file)
 
+    # Two patches are required: STATE_FILE redirects which path cmd_positions passes
+    # to async_read_json; the async_read_json patch replaces the reader with one that
+    # reads the redirected path. Removing either patch causes cmd_positions to early-
+    # return "V4 no ha iniciado aun" because the production STATE_FILE doesn't exist
+    # in the test's tmp_path.
+    #
     # Patch async_read_json in telegram_daemon so cmd_positions (which imports
     # it at call time via `from telegram_daemon import async_read_json`) reads
     # the tmp_path file instead of the production path.
