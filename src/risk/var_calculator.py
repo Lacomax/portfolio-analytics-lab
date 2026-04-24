@@ -49,8 +49,12 @@ def calculate_historical_var(
     index = math.floor((1 - confidence) * len(sorted_returns))
     index = max(0, min(index, len(sorted_returns) - 1))
 
-    # Return as positive number (loss magnitude)
-    return round(abs(sorted_returns[index]), 4)
+    # Return as positive number (loss magnitude).
+    # Use max(0, -x) instead of abs(x) so that a non-negative tail value
+    # (gain or zero) correctly reports VaR=0.0 rather than a spurious positive
+    # value.  abs() violates monotonicity: a higher confidence level can land on
+    # a smaller index whose value is 0.0, yielding VaR(c_hi)=0 < VaR(c_lo)=0.125.
+    return round(max(0.0, -sorted_returns[index]), 4)
 
 
 def calculate_cvar(
@@ -87,7 +91,9 @@ def calculate_cvar(
         return 0.0
 
     avg_tail = sum(tail) / len(tail)
-    return round(abs(avg_tail), 4)
+    # Same sign convention as calculate_historical_var: max(0, -x) so a
+    # non-negative average tail doesn't produce a spurious positive CVaR.
+    return round(max(0.0, -avg_tail), 4)
 
 
 def calculate_portfolio_var(

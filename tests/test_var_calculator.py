@@ -341,8 +341,14 @@ class TestVarEdgeCases:
     """Edge cases and integration tests."""
 
     def test_single_large_loss(self):
-        """A single catastrophic loss should show up in VaR."""
-        returns = [0.01] * 19 + [-0.50]  # 19 gains, 1 huge loss
+        """Losses that exceed (1-confidence) of the sample should show up in VaR.
+
+        With 20 points at 95% confidence, the VaR index = floor(0.05*20) = 1.
+        A single loss at index 0 means sorted[1] is still a gain, so VaR(95%)=0
+        — which is correct.  To ensure the loss appears in VaR, we need the
+        loss-frequency to exceed (1-confidence): here 2/20 = 10% > 5%.
+        """
+        returns = [0.01] * 18 + [-0.50] * 2  # 2 losses / 20 = 10% > 5%
         var = calculate_historical_var(returns, confidence=0.95)
         cvar = calculate_cvar(returns, confidence=0.95)
         assert var > 0
