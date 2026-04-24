@@ -16,8 +16,11 @@ import sys
 from datetime import UTC, datetime, time, timedelta
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
+
+if TYPE_CHECKING:
+    from src.persistence.trading_db import TradingDB
 
 MUNICH_TZ = ZoneInfo("Europe/Berlin")
 ET_TZ = ZoneInfo("US/Eastern")
@@ -389,6 +392,9 @@ class TradingTelegramBot:
         # State file path (V4 - uses src/core modules)
         self.state_file = STATE_FILE
         self.signals_file = Path(__file__).parent / "data" / "v4_signals.json"
+
+        # V4-DB: optional DB handle — set by caller when DB is wired
+        self.trading_db: "TradingDB | None" = None  # noqa: UP037
 
     # =========================================================================
     # B1: State Cache Methods

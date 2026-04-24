@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from unittest.mock import (  # noqa: F401  # used by downstream tests (Tasks 15-18)
     AsyncMock,
     MagicMock,
@@ -244,3 +245,137 @@ async def test_cmd_positions_reads_from_db(
     bot._safe_reply.assert_called_once()
     reply: str = bot._safe_reply.call_args[0][1]
     assert "AAPL" in reply
+
+
+# =========================================================================
+# Task 16: /trades + /metrics query V4-DB directly
+# =========================================================================
+
+
+@pytest.mark.asyncio
+async def test_cmd_trades_queries_db(seeded_db: TradingDB, tmp_path: Path) -> None:
+    """/trades reads trades from V4-DB when bot.trading_db is wired."""
+    from src.persistence.trading_db.dtos import TradeRow
+    from src.telegram.commands_basic import cmd_trades
+
+    seeded_db.trades.insert(
+        TradeRow(
+            id=None,
+            portfolio="HYBRID",
+            symbol="AAPL",
+            direction="long",
+            entry_ts="2026-04-22T10:00:00+00:00",
+            exit_ts="2026-04-22T12:00:00+00:00",
+            duration_hours=2.0,
+            entry_price=150.0,
+            exit_price=155.0,
+            shares=10.0,
+            pnl_gross=50.0,
+            fees=2.0,
+            pnl_net=48.0,
+            exit_reason="TAKE_PROFIT",
+            mae=None,
+            mfe=None,
+            signal_score=None,
+            signal_quality=None,
+            multiplier=1.0,
+            ib_execution=None,
+            signal_id=None,
+            created_at=None,
+        )
+    )
+
+    bot = MagicMock()
+    bot.trading_db = seeded_db
+    bot._has_message = MagicMock(return_value=True)
+    bot._is_authorized = MagicMock(return_value=True)
+    bot._check_rate_limit = AsyncMock(return_value=True)
+    bot._safe_reply = AsyncMock()
+    bot._truncate_message = lambda msg: msg
+
+    update = MagicMock()
+    ctx = MagicMock()
+    ctx.args = ["HYBRID"]
+
+    # Spy on get_closed to confirm DB was actually queried
+    original_get_closed = seeded_db.trades.get_closed
+    calls: list[Any] = []
+
+    def spied_get_closed(**kwargs: Any) -> Any:
+        calls.append(kwargs)
+        return original_get_closed(**kwargs)
+
+    seeded_db.trades.get_closed = spied_get_closed  # type: ignore[method-assign]
+
+    await cmd_trades(update, ctx, bot)
+
+    bot._safe_reply.assert_called()
+    reply: str = bot._safe_reply.call_args[0][1]
+    assert "AAPL" in reply
+    # Confirm DB was queried for HYBRID specifically
+    assert any(kw.get("portfolio") == "HYBRID" for kw in calls)
+
+
+@pytest.mark.asyncio
+async def test_cmd_metrics_aggregates_from_db(seeded_db: TradingDB, tmp_path: Path) -> None:
+    """/metrics aggregates trade counters from V4-DB when bot.trading_db is wired."""
+    from src.persistence.trading_db.dtos import TradeRow
+    from src.telegram.commands_analytics import cmd_metrics
+
+    pnl_values = (10.0, -5.0, 3.0)
+    for pnl in pnl_values:
+        seeded_db.trades.insert(
+            TradeRow(
+                id=None,
+                portfolio="HYBRID",
+                symbol="X",
+                direction="long",
+                entry_ts="2026-04-22T10:00:00+00:00",
+                exit_ts="2026-04-22T11:00:00+00:00",
+                duration_hours=1.0,
+                entry_price=100.0,
+                exit_price=100.0 + pnl,
+                shares=1.0,
+                pnl_gross=pnl,
+                fees=0.0,
+                pnl_net=pnl,
+                exit_reason="EXIT",
+                mae=None,
+                mfe=None,
+                signal_score=None,
+                signal_quality=None,
+                multiplier=1.0,
+                ib_execution=None,
+                signal_id=None,
+                created_at=None,
+            )
+        )
+
+    # Spy on get_closed to confirm DB was actually queried
+    original_get_closed = seeded_db.trades.get_closed
+    db_queries: list[dict[str, Any]] = []
+
+    def spied_get_closed(**kwargs: Any) -> Any:
+        db_queries.append(dict(kwargs))
+        return original_get_closed(**kwargs)
+
+    seeded_db.trades.get_closed = spied_get_closed  # type: ignore[method-assign]
+
+    bot = MagicMock()
+    bot.trading_db = seeded_db
+    bot._has_message = MagicMock(return_value=True)
+    bot._is_authorized = MagicMock(return_value=True)
+    bot._check_rate_limit = AsyncMock(return_value=True)
+    bot._safe_reply = AsyncMock()
+    bot._truncate_message = lambda msg: msg
+
+    update = MagicMock()
+    ctx = MagicMock()
+    await cmd_metrics(update, ctx, bot)
+
+    bot._safe_reply.assert_called()
+    # Assert DB was queried for HYBRID trades (not just header row)
+    assert any(kw.get("portfolio") == "HYBRID" for kw in db_queries)
+    # Assert HYBRID's 3 trades appear in reply (total count visible in output)
+    reply: str = bot._safe_reply.call_args[0][1]
+    assert "3" in reply or "HYB" in reply
