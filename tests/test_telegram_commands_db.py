@@ -390,3 +390,78 @@ async def test_cmd_metrics_aggregates_from_db(seeded_db: TradingDB, tmp_path: Pa
     assert "$+5" in reply or "+5.00" in reply or " +5 " in reply or "$5" in reply, (
         f"Expected net total_pnl '$+5' (gross=8, fees=3) in reply, got: {reply!r}"
     )
+
+
+# =========================================================================
+# Task 17: /signals queries V4-DB directly
+# =========================================================================
+
+
+@pytest.mark.asyncio
+async def test_cmd_signals_reads_from_db(seeded_db: TradingDB, tmp_path: Path) -> None:
+    """/signals queries V4-DB when bot.trading_db is a real TradingDB instance."""
+    from dataclasses import dataclass, field
+    from datetime import UTC, datetime
+    from unittest.mock import patch
+
+    from src.telegram.commands_market import cmd_signals
+
+    @dataclass
+    class _Sig:
+        # Use EURUSD-FX (forex) so the market section is always shown regardless
+        # of real-clock market hours (forex is in the always_show set and is
+        # enabled in scan_markets config, unlike crypto which is disabled).
+        symbol: str = "EURUSD-FX"
+        score: float = 65.0
+        direction: str = "LONG"
+        price: float = 1.10
+        stop_loss: float = 1.09
+        target: float = 1.12
+        risk_reward: float = 2.0
+        timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+        confidence: float = 0.75
+        entry_quality: str = "EXCELLENT"
+        recommendation: str = "ENTER"
+
+    # Seed a signal
+    signal_id = seeded_db.signals.save(_Sig())
+    assert signal_id > 0, "save must succeed"
+
+    bot = MagicMock()
+    bot.trading_db = seeded_db
+    bot._has_message = MagicMock(return_value=True)
+    bot._is_authorized = MagicMock(return_value=True)
+    bot._check_rate_limit = AsyncMock(return_value=True)
+    bot._safe_reply = AsyncMock()
+    bot._truncate_message = lambda msg: msg
+    bot._get_trading_calendar = MagicMock(
+        return_value=MagicMock(
+            is_market_open=MagicMock(return_value=True),
+            is_fomc_day=MagicMock(return_value=False),
+            is_cpi_day=MagicMock(return_value=False),
+            is_nfp_day=MagicMock(return_value=False),
+        )
+    )
+
+    update = MagicMock()
+    ctx = MagicMock()
+
+    # Patch StateStore.read to return None (StateStore absent — pure DB path).
+    # Also patch async_read_json and STATE_FILE to prevent production file reads.
+    with (
+        patch("src.persistence.store.StateStore.read", return_value=None),
+        patch("src.persistence.store.StateStore.write"),
+        patch("telegram_daemon.async_read_json", new=AsyncMock(return_value=None)),
+        patch("src.paper_trading.constants.STATE_FILE", tmp_path / "state.json"),
+        patch("src.telegram.commands_market.STATE_FILE", tmp_path / "state.json"),
+    ):
+        await cmd_signals(update, ctx, bot)
+
+    bot._safe_reply.assert_called()
+    reply: str = bot._safe_reply.call_args[0][1]
+    # EURUSD must appear — proves DB-sourced content reached the formatter.
+    # Forex is in the always_show set so it renders regardless of market hours,
+    # and forex is enabled in scan_markets config (unlike crypto which is disabled).
+    assert "EURUSD" in reply, f"Expected 'EURUSD' in reply, got: {reply!r}"
+    # Score +65 must render — proves adapter field mapping is correct.
+    assert "+65" in reply, f"Expected score '+65' in reply, got: {reply!r}"
