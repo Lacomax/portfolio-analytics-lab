@@ -23,7 +23,7 @@ from telegram.ext import ContextTypes
 
 from src.core.commission import calculate_overnight_fee, count_overnights
 from src.paper_trading.constants import STATE_FILE
-from src.telegram.commands_basic import _trade_row_to_dict
+from src.telegram._db_helpers import get_trading_db, trade_row_to_dict
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
@@ -442,18 +442,14 @@ async def cmd_metrics(
         from src.analytics.alpha_decay import detect_alpha_decay
 
         # --- DB path: query V4-DB when bot.trading_db is a real TradingDB instance ---
-        from src.persistence.trading_db import TradingDB as _TradingDB
-
-        _raw_db = getattr(bot, "trading_db", None)
-        if isinstance(_raw_db, _TradingDB):
-            db = _raw_db
+        if db := get_trading_db(bot):
             paper_keys_upper = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]
             portfolios_data: dict[str, Any] = {}
             for pf_upper in paper_keys_upper:
                 pf_lower = pf_upper.lower()
                 rows = db.trades.get_closed(portfolio=pf_upper, limit=10_000)
                 portfolios_data[pf_lower] = {
-                    "trades_history": [_trade_row_to_dict(r) for r in rows],
+                    "trades_history": [trade_row_to_dict(r) for r in rows],
                 }
         else:
             state = await bot._get_cached_state()

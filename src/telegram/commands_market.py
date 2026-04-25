@@ -25,6 +25,7 @@ from telegram.ext import ContextTypes
 
 from src.config import get_config
 from src.paper_trading.constants import STATE_FILE
+from src.telegram._db_helpers import get_trading_db, signal_row_to_dict
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
@@ -37,7 +38,6 @@ from telegram import Update
 if TYPE_CHECKING:
     from src.calendar.trading_calendar import MarketHours
     from src.core.trading_config import TradingConfig
-    from src.persistence.trading_db.dtos import SignalRow
     from telegram_daemon import TradingTelegramBot
 
 logger = logging.getLogger(__name__)
@@ -65,47 +65,6 @@ def _set_config(  # pyright: ignore[reportUnusedFunction]  # called from telegra
     _MIN_EFFICIENCY_RATIO = min_er
     _TG_MAX_SIGNALS_NAV = max_signals_nav
     _TG_MAX_SECTORS_DISPLAY = max_sectors
-
-
-def _signal_row_to_dict(row: "SignalRow") -> dict[str, Any]:
-    """Translate a SignalRow to the legacy dict shape the /signals formatter expects.
-
-    Fields present in SignalRow are mapped directly.  Fields that the formatter
-    reads but that are NOT persisted in the DB schema (portfolio_flags, regime_ok,
-    sector_regime_ok, volume_mult, efficiency_ratio, momentum_bars_count) are
-    sourced from ``row.components`` when the saver stored them there, or set to
-    safe defaults that produce neutral formatter output (hyphens / zeros) rather
-    than crashing.
-
-    Known limitation (Task 17): Task 11's _SignalAdapter only persists the 11
-    SignalLike fields; the six formatter-only fields are absent from the DB.
-    ``portfolio_flags`` will default to "-----" so ``num_signals`` in the header
-    will read 0 for DB-sourced signals until Task 11 is extended to persist those
-    fields.
-    """
-    # Spread components first so that any extra fields stored there (future
-    # extension by Task 11) are picked up automatically.
-    extra: dict[str, Any] = dict(row.components) if row.components else {}
-    return {
-        "symbol": row.symbol,
-        "score": row.score,
-        "direction": row.direction,
-        "entry_quality": row.entry_quality,
-        "price": row.price,
-        "stop_loss": row.stop_loss,
-        "target": row.target,
-        "risk_reward": row.risk_reward,
-        "confidence": row.confidence,
-        "recommendation": row.recommendation or "",
-        "timestamp": row.timestamp,
-        # Formatter-required fields: use components override or safe defaults.
-        "portfolio_flags": extra.get("portfolio_flags", "-----"),
-        "regime_ok": extra.get("regime_ok", False),
-        "sector_regime_ok": extra.get("sector_regime_ok", True),
-        "volume_mult": extra.get("volume_mult"),
-        "efficiency_ratio": extra.get("efficiency_ratio", 0.0),
-        "momentum_bars_count": extra.get("momentum_bars_count", 0),
-    }
 
 
 # Timezone constants
@@ -512,17 +471,14 @@ async def cmd_signals(
 
         # DB branch: if trading_db is wired, query signals from V4-DB.
         # Regime and scan_time metadata still come from StateStore (not in DB schema).
-        from src.persistence.trading_db import TradingDB as _TradingDB
         from telegram_daemon import async_read_json
 
         data: dict[str, Any] | None = None
-        _raw_db = getattr(bot, "trading_db", None)
-        if isinstance(_raw_db, _TradingDB):
-            db = _raw_db
+        if db := get_trading_db(bot):
             db_signals = db.signals.get_recent(hours=24, limit=100)
             if db_signals:
                 data = {
-                    "signals": [_signal_row_to_dict(s) for s in db_signals],
+                    "signals": [signal_row_to_dict(s) for s in db_signals],
                     "timestamp": db_signals[0].timestamp,  # most recent signal's ts
                     "regime": "N/A",
                     "crypto_regime": "N/A",
