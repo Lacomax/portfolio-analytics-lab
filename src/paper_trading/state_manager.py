@@ -901,13 +901,82 @@ class StateManager:
                 entry_quality: str
                 recommendation: str
 
+            # Fields that belong directly on the SignalLike object.
+            # Everything else (extra scanner keys) goes to components.
+            _signal_like_fields = {
+                "symbol",
+                "score",
+                "direction",
+                "price",
+                "stop_loss",
+                "target",
+                "risk_reward",
+                "timestamp",
+                "confidence",
+                "entry_quality",
+                "recommendation",
+            }
+
+            now_iso = datetime.now(tz=UTC).isoformat()
+
             for sig_dict in signals:
                 try:
-                    sig_obj = _SignalAdapter(**sig_dict)
-                    self._db.signals.save(sig_obj)
-                except Exception:
-                    # Defensive: don't crash on signal save failure
-                    pass
+                    # Field rename: scanner emits "entry_price"; SignalLike uses "price".
+                    price = sig_dict.get("price", sig_dict.get("entry_price", 0.0))
+                    score = float(sig_dict.get("score", 0.0))
+
+                    # Derive confidence from score if absent (score ∈ [-100, 100]).
+                    raw_confidence = sig_dict.get("confidence")
+                    confidence = (
+                        min(1.0, abs(score) / 100.0)
+                        if raw_confidence is None
+                        else float(raw_confidence)
+                    )
+
+                    # Derive recommendation from score if absent.
+                    raw_recommendation = sig_dict.get("recommendation")
+                    if raw_recommendation is None:
+                        if score >= 40:
+                            recommendation = "ENTER"
+                        elif score >= 0:
+                            recommendation = "SKIP"
+                        else:
+                            recommendation = "AVOID"
+                    else:
+                        recommendation = str(raw_recommendation)
+
+                    sig_obj = _SignalAdapter(
+                        symbol=str(sig_dict.get("symbol", "")),
+                        score=score,
+                        direction=str(sig_dict.get("direction", "")),
+                        price=float(price),
+                        stop_loss=float(sig_dict.get("stop_loss", 0.0)),
+                        target=float(sig_dict.get("target", 0.0)),
+                        risk_reward=float(sig_dict.get("risk_reward", 0.0)),
+                        timestamp=str(sig_dict.get("timestamp", now_iso)),
+                        confidence=confidence,
+                        entry_quality=str(sig_dict.get("entry_quality", "POOR")),
+                        recommendation=recommendation,
+                    )
+
+                    # Route extras to components; strip private cache keys (_*).
+                    components = {
+                        k: v
+                        for k, v in sig_dict.items()
+                        if k not in _signal_like_fields
+                        and k != "entry_price"  # already mapped to price
+                        and not k.startswith("_")  # exclude private cache keys
+                    }
+                    self._db.signals.save(sig_obj, components=components or None)
+                except Exception as e:
+                    symbol_for_log = sig_dict.get("symbol", "?")
+                    self._logger.warning(
+                        "Failed to save signal %s to DB: %s: %s",
+                        symbol_for_log,
+                        type(e).__name__,
+                        e,
+                        exc_info=True,
+                    )
 
         # Existing legacy path (unchanged):
         try:
