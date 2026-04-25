@@ -72,7 +72,7 @@ class SignalsRepo:
     def save(
         self,
         signal: SignalLike,
-        components: dict[str, float] | None = None,
+        components: dict[str, Any] | None = None,
     ) -> int:
         """Insert signal with validation; return ID on success, -1 on rejection.
 
