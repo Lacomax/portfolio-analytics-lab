@@ -188,3 +188,42 @@ def mock_bot():
     bot._get_trading_calendar = MagicMock(return_value=cal)
 
     return bot
+
+
+# =============================================================================
+# V4-DB fixtures (Phase 1) — shared across test_trading_db_*.py files
+# =============================================================================
+from collections.abc import Iterator  # noqa: E402
+from pathlib import Path as _V4DBPath  # noqa: E402
+
+import pytest as _v4db_pytest  # noqa: E402
+
+from src.persistence.trading_db import TradingDB as _TradingDB  # noqa: E402
+
+
+@_v4db_pytest.fixture
+def trading_db(tmp_path: _V4DBPath) -> Iterator[_TradingDB]:
+    """Fresh V4-DB backed by a per-test SQLite file under tmp_path.
+
+    Deliberately NOT ':memory:' — the factory-per-call pattern would
+    yield a fresh empty DB on each connection. File-backed matches the
+    production I/O path (WAL, filelock, pragmas) and catches locking
+    bugs in tests. See spec Section 7.3.
+    """
+    db = _TradingDB(path=tmp_path / "test_trading.db")
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@_v4db_pytest.fixture
+def seeded_db(trading_db: _TradingDB) -> _TradingDB:
+    """trading_db + 5 portfolios each seeded with an INITIAL $10K cash event."""
+    for p in ("CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"):
+        trading_db.cash_events.record(
+            portfolio=p,
+            delta_cash=10000.0,
+            reason="INITIAL",
+        )
+    return trading_db

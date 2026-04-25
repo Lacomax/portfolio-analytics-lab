@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.134.0 — V4-DB Phase 1 (schema + repos + tests) — 2026-04-23
+
+Lands the `src/persistence/trading_db/` subpackage. No production wiring
+yet; paper_trader_v4 and daemons still use the legacy JSON paths.
+
+**New code:**
+- 8 repositories (positions, trades, snapshots, decisions, cash_events,
+  position_events, signals, breaker_events) + TradingDB facade.
+- `TradingDB.transaction()` context manager for atomic multi-table writes
+  (uses a `_TxConnection` proxy to suppress per-repo `commit()` so rollback
+  is genuinely atomic across repos).
+- `ReconcileService` with three invariants: cash, position shares, trade linkage.
+  Fail-closed: any drift raises `ReconciliationError`.
+- Migration runner with `schema_migrations` version tracking (idempotent).
+- SQL triggers enforce append-only on `cash_events`, `position_events`,
+  `breaker_events`, `decisions`; Python layer additionally omits update/delete
+  methods on the corresponding repos (defense in depth).
+- Hypothesis property tests for cash + position invariants.
+
+**Tests:** 99 new tests in `tests/test_trading_db_*.py` (17 files). Shared
+`trading_db` + `seeded_db` fixtures appended to `tests/conftest.py` without
+modifying existing fixtures. Full suite still green.
+
+**Quality gates:** `mypy --strict`, `pyright` strict, `ruff` all clean on the
+new subpackage and tests.
+
+**Design reference:** `docs/superpowers/specs/2026-04-22-v4-db-design.md`.
+**Plan reference:** `docs/superpowers/plans/2026-04-22-v4-db-phase1.md`.
+
+**Next:** Phase 2 (cutover script + daemon wiring) — separate plan + PR.
+Phase 2 `/metrics` should call `TradesRepo.aggregate_counters` rather than
+reading `snapshots.total_trades`, which is only accurate at the moment of
+cutover (advisor item 1 in the spec handoff).
+
 ## v3.133.2 (2026-04-22) — Coverage sprint Fase 3 + CI gate recalibrated to 75 + bug #194 diagnostic
 
 One-day session closing the coverage sprint at a pragmatic 75% floor, instrumenting
