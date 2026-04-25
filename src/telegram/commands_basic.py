@@ -115,6 +115,43 @@ def _set_config(max_trades: int, max_positions: int) -> None:  # pyright: ignore
     _TG_MAX_POSITIONS_PER_PORTFOLIO = max_positions
 
 
+def _trade_row_to_dict(row: Any) -> dict[str, Any]:
+    """Convert a TradeRow dataclass to the dict shape expected by trade formatters.
+
+    TradeRow field → formatter dict key mappings:
+    - entry_ts   → entry_time
+    - exit_ts    → exit_time
+    - pnl_gross  → pnl  (project-wide contract: Trade.pnl == GROSS; fees subtracted downstream)
+    - fees       → fees  (single field; entry_commission=0, exit_commission=0 — no split on DB side)
+    - mae/mfe    → coerced to 0.0 when None (formatter does arithmetic on them)
+    - pnl_pct    → derived from pnl_gross / (entry_price*shares*multiplier)
+
+    The format_summary formula pnl + entry_commission + exit_commission == pnl_gross + 0 + 0 == pnl_gross ✓
+    The cmd_metrics formula sum(pnl_gross) - sum(fees) == sum(pnl_net) ✓  (no double-deduction)
+    """
+    import dataclasses
+
+    d = dataclasses.asdict(row)
+    # Remap timestamp keys
+    d["entry_time"] = d.pop("entry_ts", "")
+    d["exit_time"] = d.pop("exit_ts", "")
+    # pnl = GROSS (project-wide contract: Trade.pnl always gross, fees subtracted downstream)
+    d["pnl"] = d.pop("pnl_gross", 0.0)
+    # No commission split — DB stores a single fees field
+    d["entry_commission"] = 0.0
+    d["exit_commission"] = 0.0
+    # Coerce None mae/mfe to 0.0 to avoid TypeError in arithmetic
+    d["mae"] = d.get("mae") or 0.0
+    d["mfe"] = d.get("mfe") or 0.0
+    # Derive pnl_pct for R-multiple calculations in cmd_metrics
+    entry_price = d.get("entry_price", 0.0) or 0.0
+    shares = d.get("shares", 0.0) or 0.0
+    multiplier = d.get("multiplier", 1.0) or 1.0
+    notional = entry_price * shares * multiplier
+    d["pnl_pct"] = (d["pnl"] / notional * 100) if notional > 0 else 0.0
+    return d
+
+
 # Persistent reply keyboard — shown below text input after /start
 MAIN_KEYBOARD = ReplyKeyboardMarkup(
     [
@@ -1094,12 +1131,36 @@ async def cmd_trades(
         # When filtered: show ALL trades; otherwise last N per portfolio
         show_all = filter_key is not None
 
-        state = await async_read_json(STATE_FILE)
-        if state is None:
-            await bot._safe_reply(update, "V4 no ha iniciado aun")
-            return
+        # --- DB path: query V4-DB when bot.trading_db is a real TradingDB instance ---
+        from src.persistence.trading_db import TradingDB as _TradingDB
 
-        portfolios = _extract_portfolios(state)
+        _raw_db = getattr(bot, "trading_db", None)
+        if isinstance(_raw_db, _TradingDB):
+            db = _raw_db
+            paper_keys_upper = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]
+            portfolios: dict[str, Any] = {}
+            for pf_upper in paper_keys_upper:
+                pf_lower = pf_upper.lower()
+                counters = db.trades.aggregate_counters(portfolio=pf_upper)
+                total_t = int(counters.get("total_trades", 0))
+                wins_t = int(counters.get("wins", 0))
+                losses_t = int(counters.get("losses", 0))
+                win_rate_t = (wins_t / total_t * 100) if total_t > 0 else 0.0
+                rows = db.trades.get_closed(portfolio=pf_upper, limit=10_000)
+                portfolios[pf_lower] = {
+                    "total_trades": total_t,
+                    "wins": wins_t,
+                    "losses": losses_t,
+                    "win_rate": win_rate_t,
+                    "trades_history": [_trade_row_to_dict(r) for r in rows],
+                }
+        else:
+            # --- JSON fallback ---
+            state = await async_read_json(STATE_FILE)
+            if state is None:
+                await bot._safe_reply(update, "V4 no ha iniciado aun")
+                return
+            portfolios = _extract_portfolios(state)
 
         def format_summary(
             portfolio_data: dict[str, Any], name: str, trades: list[dict[str, Any]]

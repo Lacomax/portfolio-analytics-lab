@@ -272,6 +272,7 @@ class DaemonWatchdog:
         self.restart_counts: dict[str, list[datetime]] = {name: [] for name in DAEMONS}
         self.running = True
         self._shutdown_started = False  # Re-entrancy guard for signal handler
+        self._last_backup_date: str | None = None
 
         # H1 FIX: Platform-specific signal handlers for graceful shutdown
         signal.signal(signal.SIGINT, self._signal_handler)
@@ -961,6 +962,26 @@ class DaemonWatchdog:
 
         print("\n" + "=" * 60)
 
+    def _maybe_run_backup(self) -> None:
+        """Run daily_backup once per day at or after 02:00 local time.
+
+        The backup is skipped if it already ran today (tracked by
+        ``_last_backup_date``).  Any exception is logged and swallowed so a
+        backup failure never crashes the watchdog loop.
+        """
+        now = datetime.now()  # noqa: DTZ005 — intentional local time for backup window
+        today = now.strftime("%Y-%m-%d")
+        if self._last_backup_date == today:
+            return
+        if now.hour >= 2:
+            try:
+                from scripts.backup_trading_db import daily_backup
+
+                daily_backup()
+                self._last_backup_date = today
+            except Exception as exc:
+                logger.error("Backup failed: %s", exc, exc_info=True)
+
     def run(self):
         """Main watchdog loop with health checks (F3)."""
         logger.info("=" * 50)
@@ -983,6 +1004,7 @@ class DaemonWatchdog:
         # Monitoring loop
         while self.running:
             try:
+                self._maybe_run_backup()
                 time.sleep(CHECK_INTERVAL)
                 check_count += 1
                 self.check_and_restart()

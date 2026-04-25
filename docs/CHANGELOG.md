@@ -5,6 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.135.0 — V4-DB Phase 2 (cutover infra + daemon wiring) — 2026-04-24
+
+Completes the V4-DB migration started in v3.134.0 (Phase 1). Paper trader v4,
+Telegram, dashboard, CLI all read/write `data/trading.db` (DB-authoritative) with
+legacy JSON kept as a dual-write shadow. Hot backup + cutover tooling included.
+Archive + removal of the JSON shadow is deferred to Phase 3 (post-operator cutover).
+
+**New infrastructure:**
+- `scripts/cutover_v4db.py` — `--dry-run` / `--apply` / `--verify` / `--migrate-breakers`
+- `scripts/backup_trading_db.py` — hot backup via `sqlite3.Connection.backup()` + gzip + retention
+- `daemon_watchdog.py` — daily backup hook at ≥02:00 local
+
+**Wiring (paper_trader + state_manager):**
+- `paper_trader_v4.py` — reconcile on startup + every 12 scans; fail-closed on drift
+- `src/paper_trading/state_manager.py` — `load_state`/`save_state`/`log_decision`/`save_signals` DB-aware via shim
+- `src/utils/pause_manager.py` — breakers `trip`/`reset` write to `db.breaker_events`
+
+**Wiring (UI surface):**
+- Telegram `/status`, `/positions` — DB→JSON dual-write shadow parity
+- Telegram `/trades`, `/metrics` — query V4-DB directly via `bot.trading_db`
+- Telegram `/signals` — hybrid (DB for signals, StateStore for regime/scan_time)
+- Telegram `/close` — IPC via StateStore `ipc_queue/close_paper`
+- Dashboard `/api/data` — extracted to `build_api_data_response()` testable wrapper
+- CLI `stats.py` — JSON dual-write dependency documented (no code change)
+
+**Structural bug fixes:**
+- **Bug #194** — `_validate_portfolio_integrity` no longer silently clips negative cash; raises `ValueError` with audit hint. DB reconciliation catches drift deterministically every 12 cycles.
+- **Casing regression (v3.135.0 hotfix `8fc883b`)** — `_save_state_to_db` used lowercase dict keys for DB writes while `_load_state_from_db` read uppercase Portfolio names. Fixed before cutover impact.
+- **`Trade.pnl == pnl_gross` contract preserved** — `_trade_row_to_dict` adapter initially regressed to `pnl_net`; caught in review, reverted. Fees subtraction centralized downstream. See `docs/BUG_PREVENTION.md`.
+
+**Tests added:** ~130 new tests across 8+ new test files:
+- `tests/test_cutover_v4db.py` — cutover modes + rollback + idempotency
+- `tests/test_paper_trader_db_wiring.py` — reconcile + scan cycle atomicity + trail throttle
+- `tests/test_paper_trader_decisions_logging.py` — DB decisions
+- `tests/test_breakers_db_migration.py` — breakers migration
+- `tests/test_signal_store_db_migration.py` — signals migration
+- `tests/test_telegram_commands_db.py` — /status, /positions, /trades, /metrics, /signals, /close
+- `tests/test_dashboard_api_db.py` — /api/data shape + JSON serializability
+- `tests/test_backup_daemon.py` — hot backup roundtrip + retention
+
+`tests/test_v4_parity.py` refactored to use shared `trading_db` fixture; 3 legitimate scope gaps documented as `xfail` (dual-write boundary cases).
+
+**Deferred to Phase 3:**
+- Archive legacy JSON (`archive/data_v4_pre_db/`) — placeholder + README committed
+- Remove StateStore shadow writes in `state_manager.py`
+- Retrofit signals save path with enrichment components (`portfolio_flags`, `regime_ok`, etc. — currently lost at save, causing `num_signals=0` header on DB-sourced reads)
+- Extract `_trade_row_to_dict` + `_signal_row_to_dict` to `src/telegram/_db_adapters.py`
+- Consolidate `isinstance(bot.trading_db, TradingDB)` guard into a helper
+
+**Cutover window**: operator runs `scripts/cutover_v4db.py --dry-run` → `--apply` → `--verify` manually on Sunday evening (markets closed). This PR merge lands code only; cutover is an operational step.
+
+**Design reference:** `docs/superpowers/specs/2026-04-23-v4-db-phase2-design.md`.
+**Plan reference:** `docs/superpowers/plans/2026-04-23-v4-db-phase2.md`.
+
 ## v3.134.0 — V4-DB Phase 1 (schema + repos + tests) — 2026-04-23
 
 Lands the `src/persistence/trading_db/` subpackage. No production wiring

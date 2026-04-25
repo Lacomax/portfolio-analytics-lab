@@ -83,6 +83,7 @@ from src.paper_trading.exit_pipeline import ExitPipeline
 from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.scanner import Scanner
 from src.paper_trading.state_manager import StateManager
+from src.persistence.trading_db import TradingDB
 from src.regime.market_regime import MarketRegimeDetector, SectorRegimeDetector
 from src.risk.circuit_breaker import BreakerTrip, CircuitBreakerManager
 from src.signals.unified_scorer import UnifiedSignalScorer
@@ -217,6 +218,7 @@ class PaperTraderV4:
         sector_regime: SectorRegimeDetector | None = None,
         calendar: TradingCalendar | None = None,
         circuit_breaker: CircuitBreakerManager | None = None,
+        trading_db: TradingDB | None = None,
     ):
         """Initialize PaperTraderV4.
 
@@ -239,6 +241,7 @@ class PaperTraderV4:
         # Dependency injection with defaults
         self.config = config or TradingConfig.from_config_yaml()
         self._logger = logger_instance or logger
+        self._db = trading_db
 
         self.initial_capital = initial_capital
 
@@ -300,6 +303,7 @@ class PaperTraderV4:
             decisions_file=DECISIONS_FILE,
             signals_file=SIGNALS_FILE,
             logger_instance=self._logger,
+            trading_db=self._db,
         )
 
         # Scanner (Phase 2)
@@ -381,6 +385,12 @@ class PaperTraderV4:
         self._ib_configured = _should_init_ib(self.config, list(self.portfolios.keys()))
         if self._ib_configured:
             self._init_ib_connection()
+
+        # V4-DB reconciliation counters + startup check (spec §7.2)
+        self._cycles_since_reconcile = 0
+        self._reconcile_interval_cycles = 12
+        if self._db is not None:
+            self._reconcile_startup()
 
     def _init_ib_connection(self) -> None:
         """Initialize IB connection for portfolios with executor: both/ib."""
@@ -554,6 +564,33 @@ class PaperTraderV4:
     def _load_validated_symbols(self) -> dict[str, str]:
         """Load validated symbols with their timeframes (crypto excluded)."""
         return load_validated_symbols(skip_crypto=True)
+
+    # -------------------------------------------------------------------------
+    # V4-DB reconciliation (spec §7.2)
+    # -------------------------------------------------------------------------
+
+    def _reconcile_startup(self) -> None:
+        """Run all three reconciliation checks on startup. Fail-closed on drift."""
+        assert self._db is not None
+        drifts = self._db.reconcile.check_cash_invariant()  # raises ReconciliationError on drift
+        self._db.reconcile.check_position_invariant()
+        self._db.reconcile.check_trade_linkage()
+        self._logger.info(
+            "V4-DB startup reconcile OK. Drifts: %s",
+            {k: f"{v:+.4f}" for k, v in drifts.items()},
+        )
+
+    def _reconcile_periodic(self) -> None:
+        """Called every N scan cycles from run(). Halts daemon on drift."""
+        if self._db is None:
+            return
+        self._cycles_since_reconcile += 1
+        if self._cycles_since_reconcile < self._reconcile_interval_cycles:
+            return
+        self._db.reconcile.check_cash_invariant()
+        self._db.reconcile.check_position_invariant()
+        self._db.reconcile.check_trade_linkage()
+        self._cycles_since_reconcile = 0
 
     def _on_circuit_breaker_trip(self, trip: BreakerTrip) -> None:
         """Callback when a circuit breaker trips. Sends Telegram notification."""
@@ -1541,6 +1578,11 @@ class PaperTraderV4:
                         self._write_heartbeat("error_halt")
                         KILL_SWITCH_FILE.touch()
                         break
+
+                # V4-DB periodic reconcile — fail-closed: ReconciliationError propagates
+                # out of the while loop through the finally cleanup, halting the daemon.
+                # Placed OUTSIDE run_cycle try/except so drift is never silently tolerated.
+                self._reconcile_periodic()
 
                 # Heartbeat
                 if time_module.time() - last_heartbeat >= HEARTBEAT_INTERVAL:

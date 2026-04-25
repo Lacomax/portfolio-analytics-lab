@@ -749,13 +749,13 @@ class TestSaveState:
 
 
 class TestValidatePortfolioIntegrity:
-    def test_negative_cash_reset(self, sm: StateManager):
-        """Negative cash is reset to $0 (not initial_capital to avoid phantom equity)."""
+    def test_negative_cash_raises_error(self, sm: StateManager):
+        """Negative cash raises ValueError (bug #194 structural fix — no silent clip)."""
         portfolio = Portfolio("TEST", initial_capital=10000.0)
         portfolio.cash = -500.0
 
-        sm._validate_portfolio_integrity(portfolio)
-        assert portfolio.cash == 0.0
+        with pytest.raises(ValueError, match="negative cash"):
+            sm._validate_portfolio_integrity(portfolio)
 
     def test_peak_equity_updated_if_below_current(self, sm: StateManager):
         """Peak equity is updated if below current equity."""
@@ -988,3 +988,388 @@ class TestLoadRecentlyClosed:
         sm._load_recently_closed(portfolio, data)
         assert "AAPL" in portfolio.recently_closed
         assert "BAD" not in portfolio.recently_closed
+
+
+# =============================================================================
+# V4-DB path: _load_state_from_db
+# =============================================================================
+
+
+class TestLoadStateFromDB:
+    """StateManager.load_state V4-DB path — populates Portfolio objects from DB."""
+
+    @pytest.fixture
+    def db(self, tmp_path: Path):
+        from src.persistence.trading_db import TradingDB
+
+        d = TradingDB(path=tmp_path / "test.db")
+        try:
+            yield d
+        finally:
+            d.close()
+
+    @pytest.fixture
+    def sm_db(self, tmp_path: Path, db):
+        """StateManager wired to a TradingDB instance."""
+        return StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+
+    @pytest.fixture
+    def all_portfolios(self):
+        return {
+            p: Portfolio(p, initial_capital=10000.0)
+            for p in ("CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX")
+        }
+
+    def test_fresh_db_portfolios_get_initial_capital(self, sm_db, all_portfolios):
+        """Fresh DB with no cash_events → all portfolios keep initial_capital cash."""
+        metadata = sm_db.load_state(all_portfolios, initial_capital=10000.0)
+
+        for name, portfolio in all_portfolios.items():
+            assert portfolio.cash == 10000.0, f"{name} cash mismatch"
+            assert portfolio.positions == {}, f"{name} should have no positions"
+
+        # Metadata defaults
+        assert metadata["scan_count"] == 0
+        assert metadata["current_regime"] == "UNKNOWN"
+        assert metadata["current_vix"] == 0.0
+
+    def test_cash_events_sum_populates_cash(self, sm_db, all_portfolios, db):
+        """Cash events SUM is reflected in portfolio.cash after load_state."""
+        db.cash_events.record(portfolio="HYBRID", delta_cash=10000.0, reason="INITIAL")
+        db.cash_events.record(portfolio="HYBRID", delta_cash=-1500.0, reason="ENTRY_FILL")
+
+        sm_db.load_state(all_portfolios, initial_capital=10000.0)
+
+        assert all_portfolios["HYBRID"].cash == 8500.0
+
+    def test_positions_loaded_from_db(self, sm_db, all_portfolios, db):
+        """Positions stored in DB are loaded into portfolio.positions."""
+        from src.persistence.trading_db.dtos import PositionRow
+
+        db.cash_events.record(portfolio="HYBRID", delta_cash=10000.0, reason="INITIAL")
+        db.cash_events.record(portfolio="HYBRID", delta_cash=-1500.0, reason="ENTRY_FILL")
+        db.positions.upsert(
+            PositionRow(
+                portfolio="HYBRID",
+                symbol="AAPL",
+                entry_time="2026-04-22T10:00:00+00:00",
+                direction="long",
+                entry_price=150.0,
+                current_price=151.0,
+                shares=10.0,
+                original_shares=10.0,
+                stop_loss=145.0,
+                trailing_stop=145.0,
+                target=160.0,
+                entry_commission=1.0,
+                at_breakeven=False,
+                signal_quality="EXCELLENT",
+                signal_score=60.0,
+                atr=2.5,
+                highest_price=151.0,
+                lowest_price=149.0,
+                partial_exit_done=False,
+                mae=None,
+                mfe=None,
+                trailing_resets=0,
+                multiplier=1.0,
+                contract_month="",
+                margin_cost=0.0,
+                ib_execution=None,
+                updated_at="2026-04-22T10:00:00+00:00",
+            )
+        )
+
+        sm_db.load_state(all_portfolios, initial_capital=10000.0)
+
+        assert "AAPL" in all_portfolios["HYBRID"].positions
+        pos = all_portfolios["HYBRID"].positions["AAPL"]
+        assert pos.shares == 10.0
+        assert pos.entry_price == 150.0
+        assert pos.stop_loss == 145.0
+        assert all_portfolios["HYBRID"].cash == 8500.0
+
+    def test_positions_absent_in_other_portfolios(self, sm_db, all_portfolios, db):
+        """Position in HYBRID is not visible in other portfolios."""
+        from src.persistence.trading_db.dtos import PositionRow
+
+        db.positions.upsert(
+            PositionRow(
+                portfolio="HYBRID",
+                symbol="MSFT",
+                entry_time="2026-04-22T10:00:00+00:00",
+                direction="long",
+                entry_price=300.0,
+                current_price=305.0,
+                shares=5.0,
+                original_shares=5.0,
+                stop_loss=290.0,
+                trailing_stop=290.0,
+                target=330.0,
+                entry_commission=1.0,
+                at_breakeven=False,
+                signal_quality="GOOD",
+                signal_score=50.0,
+                atr=4.0,
+                highest_price=305.0,
+                lowest_price=298.0,
+                partial_exit_done=False,
+                mae=None,
+                mfe=None,
+                trailing_resets=0,
+                multiplier=1.0,
+                contract_month="",
+                margin_cost=0.0,
+                ib_execution=None,
+                updated_at="2026-04-22T10:00:00+00:00",
+            )
+        )
+
+        sm_db.load_state(all_portfolios, initial_capital=10000.0)
+
+        assert "MSFT" not in all_portfolios["CONSERVATIVE"].positions
+        assert "MSFT" not in all_portfolios["SMART"].positions
+        assert "MSFT" in all_portfolios["HYBRID"].positions
+
+    def test_trailing_stop_fallback_to_stop_loss(self, sm_db, all_portfolios, db):
+        """When trailing_stop is None in DB, it falls back to stop_loss."""
+        from src.persistence.trading_db.dtos import PositionRow
+
+        db.positions.upsert(
+            PositionRow(
+                portfolio="CONSERVATIVE",
+                symbol="SPY",
+                entry_time="2026-04-22T09:30:00+00:00",
+                direction="long",
+                entry_price=500.0,
+                current_price=502.0,
+                shares=2.0,
+                original_shares=2.0,
+                stop_loss=490.0,
+                trailing_stop=None,  # intentionally absent
+                target=520.0,
+                entry_commission=1.0,
+                at_breakeven=False,
+                signal_quality="GOOD",
+                signal_score=45.0,
+                atr=3.0,
+                highest_price=502.0,
+                lowest_price=499.0,
+                partial_exit_done=False,
+                mae=None,
+                mfe=None,
+                trailing_resets=0,
+                multiplier=1.0,
+                contract_month="",
+                margin_cost=0.0,
+                ib_execution=None,
+                updated_at="2026-04-22T09:30:00+00:00",
+            )
+        )
+
+        sm_db.load_state(all_portfolios, initial_capital=10000.0)
+
+        pos = all_portfolios["CONSERVATIVE"].positions["SPY"]
+        assert pos.trailing_stop == 490.0  # fell back to stop_loss
+
+    def test_legacy_json_path_unaffected_when_no_db(
+        self, state_paths: dict, portfolios: dict, sample_state: dict
+    ):
+        """StateManager without trading_db still reads from JSON (legacy path)."""
+        state_paths["state_file"].write_text(json.dumps(sample_state), encoding="utf-8")
+        sm_json = StateManager(
+            state_file=state_paths["state_file"],
+            heartbeat_file=state_paths["heartbeat_file"],
+            decisions_file=state_paths["decisions_file"],
+            signals_file=state_paths["signals_file"],
+            # trading_db intentionally omitted
+        )
+        metadata = sm_json.load_state(portfolios, initial_capital=10000.0)
+        assert metadata["scan_count"] == 42
+        assert portfolios["conservative"].cash == 8500.0
+        assert "AAPL" in portfolios["conservative"].positions
+
+
+# =============================================================================
+# V4-DB path: save_state atomic + load_state trades (Task 6)
+# =============================================================================
+
+
+@pytest.fixture
+def db(tmp_path: Path):
+    """Module-level TradingDB fixture for Task 6 tests."""
+    from src.persistence.trading_db import TradingDB
+
+    d = TradingDB(path=tmp_path / "task6_test.db")
+    try:
+        yield d
+    finally:
+        d.close()
+
+
+class TestSaveStateDB:
+    """save_state writes snapshots + positions atomically via DB transaction."""
+
+    def test_save_state_writes_db_atomically(self, db, tmp_path: Path):
+        """save_state persists positions + snapshot via db.transaction()."""
+        from src.paper_trading.portfolio import Portfolio
+
+        sm = StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+        portfolios = {
+            name: Portfolio(name=name, initial_capital=10000.0)
+            for name in ("CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX")
+        }
+        sm.load_state(portfolios, initial_capital=10000.0)
+        portfolios["HYBRID"].cash = 9500.0
+        portfolios["HYBRID"].peak_equity = 10000.0
+        portfolios["HYBRID"].total_commissions = 5.0
+        sm.save_state(
+            portfolios,
+            scan_count=1,
+            current_regime="BULL",
+            crypto_regime="UNKNOWN",
+            current_vix=18.0,
+            last_scan_time=None,
+        )
+        latest = db.snapshots.latest("HYBRID")
+        assert latest is not None
+        assert latest.cash == 9500.0
+        # equity is computed from cash + positions (no positions → cash == equity)
+        assert latest.equity == 9500.0
+
+    def test_save_state_rolls_back_on_nan_equity(self, db, tmp_path: Path):
+        """NaN equity in any portfolio raises ValueError before writing to DB."""
+        from src.paper_trading.portfolio import Portfolio
+
+        sm = StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+        portfolios = {
+            name: Portfolio(name=name, initial_capital=10000.0)
+            for name in ("CONSERVATIVE", "HYBRID")
+        }
+        sm.load_state(portfolios, initial_capital=10000.0)
+        pre_latest = db.snapshots.latest("HYBRID")
+        # Corrupt HYBRID equity by setting cash to NaN
+        portfolios["HYBRID"].cash = float("nan")
+        with pytest.raises(ValueError):
+            sm._save_state_to_db(portfolios)
+        post_latest = db.snapshots.latest("HYBRID")
+        assert pre_latest == post_latest
+
+
+class TestLoadStateTradesKelly:
+    """_load_state_from_db populates portfolio.trades for CARVER Kelly continuity."""
+
+    def test_load_state_restores_trades_for_kelly(self, db, tmp_path: Path):
+        """portfolio.trades populated from db.trades so Kelly sizing works."""
+        from src.paper_trading.portfolio import Portfolio
+        from src.persistence.trading_db.dtos import TradeRow
+
+        db.trades.insert(
+            TradeRow(
+                id=None,
+                portfolio="HYBRID",
+                symbol="AAPL",
+                direction="long",
+                entry_ts="2026-04-22T10:00:00+00:00",
+                exit_ts="2026-04-22T12:00:00+00:00",
+                duration_hours=2.0,
+                entry_price=150.0,
+                exit_price=155.0,
+                shares=10.0,
+                pnl_gross=50.0,
+                fees=2.0,
+                pnl_net=48.0,
+                exit_reason="TAKE_PROFIT",
+                mae=None,
+                mfe=None,
+                signal_score=None,
+                signal_quality=None,
+                multiplier=1.0,
+                ib_execution=None,
+                signal_id=None,
+                created_at=None,
+            )
+        )
+        sm = StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+        portfolios = {
+            name: Portfolio(name=name, initial_capital=10000.0)
+            for name in ("CONSERVATIVE", "HYBRID")
+        }
+        sm.load_state(portfolios, initial_capital=10000.0)
+        assert len(portfolios["HYBRID"].trades) == 1
+        trade = portfolios["HYBRID"].trades[0]
+        # pnl_gross maps to Trade.pnl (gross); fees split to exit_commission
+        assert trade.pnl == 50.0
+        assert trade.exit_commission == 2.0
+        # Net = pnl - entry_commission - exit_commission == 48.0
+        assert trade.pnl - trade.entry_commission - trade.exit_commission == 48.0
+
+    def test_load_state_no_trades_for_other_portfolios(self, db, tmp_path: Path):
+        """Trades inserted for HYBRID are not visible in CONSERVATIVE."""
+        from src.paper_trading.portfolio import Portfolio
+        from src.persistence.trading_db.dtos import TradeRow
+
+        db.trades.insert(
+            TradeRow(
+                id=None,
+                portfolio="HYBRID",
+                symbol="MSFT",
+                direction="long",
+                entry_ts="2026-04-22T10:00:00+00:00",
+                exit_ts="2026-04-22T11:00:00+00:00",
+                duration_hours=1.0,
+                entry_price=300.0,
+                exit_price=310.0,
+                shares=5.0,
+                pnl_gross=50.0,
+                fees=2.0,
+                pnl_net=48.0,
+                exit_reason="TARGET",
+                mae=None,
+                mfe=None,
+                signal_score=None,
+                signal_quality=None,
+                multiplier=1.0,
+                ib_execution=None,
+                signal_id=None,
+                created_at=None,
+            )
+        )
+        sm = StateManager(
+            state_file=tmp_path / "paper_trading_v4.json",
+            heartbeat_file=tmp_path / "heartbeat.json",
+            decisions_file=tmp_path / "decisions.jsonl",
+            signals_file=tmp_path / "signals.json",
+            trading_db=db,
+        )
+        portfolios = {
+            name: Portfolio(name=name, initial_capital=10000.0)
+            for name in ("CONSERVATIVE", "HYBRID")
+        }
+        sm.load_state(portfolios, initial_capital=10000.0)
+        assert len(portfolios["CONSERVATIVE"].trades) == 0
+        assert len(portfolios["HYBRID"].trades) == 1

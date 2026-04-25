@@ -50,6 +50,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from src.paper_trading.portfolio import Portfolio
+    from src.persistence.trading_db import TradingDB
+    from src.persistence.trading_db.dtos import PositionRow, SnapshotRow
 
 # File locking for state file (REQUIRED for safe concurrent access)
 try:
@@ -86,6 +88,7 @@ class StateManager:
         decisions_file: Path,
         signals_file: Path,
         logger_instance: logging.Logger | None = None,
+        trading_db: TradingDB | None = None,
     ):
         self.state_file = state_file
         self.heartbeat_file = heartbeat_file
@@ -93,6 +96,7 @@ class StateManager:
         self.signals_file = signals_file
         self._logger = logger_instance or logger
         self._last_rotation_check: float = 0.0
+        self._db = trading_db
 
     # =========================================================================
     # PARSING HELPERS
@@ -128,7 +132,163 @@ class StateManager:
         portfolios: dict[str, Portfolio],
         initial_capital: float,
     ) -> dict[str, Any]:
-        """Load state from JSON file into portfolios.
+        """Load state into portfolios, branching on V4-DB vs legacy JSON.
+
+        When ``trading_db`` was supplied at construction, portfolio objects are
+        populated from the SQLite DB (V4-DB path). Otherwise the legacy JSON
+        file is read (unchanged behaviour for callers that pass no DB).
+
+        Args:
+            portfolios: Dict of portfolio_key -> Portfolio to populate.
+            initial_capital: Default initial capital.
+
+        Returns:
+            Metadata dict with scan_count, current_regime, crypto_regime, current_vix.
+        """
+        if self._db is not None:
+            return self._load_state_from_db(portfolios, initial_capital)
+        return self._load_state_from_json(portfolios, initial_capital)
+
+    def _load_state_from_db(
+        self,
+        portfolios: dict[str, Portfolio],
+        initial_capital: float,
+    ) -> dict[str, Any]:
+        """Populate Portfolio objects from V4-DB, mirroring the JSON path's
+        mutation-based contract.  Metadata fields (scan_count etc.) are
+        defaulted to zeros/UNKNOWN — they live in the snapshots table and
+        will be wired up in Task 6 (save_state atomic).
+        """
+        assert self._db is not None
+        metadata: dict[str, Any] = {
+            "scan_count": 0,
+            "current_regime": "UNKNOWN",
+            "crypto_regime": "UNKNOWN",
+            "current_vix": 0.0,
+        }
+
+        try:
+            cash_sums = self._db.cash_events.sum_by_portfolio()
+
+            for portfolio in portfolios.values():
+                name = portfolio.name  # e.g. "CONSERVATIVE"
+                positions = self._db.positions.for_portfolio(name)
+                latest = self._db.snapshots.latest(name)
+
+                portfolio.cash = cash_sums.get(name, initial_capital)
+                portfolio.initial_capital = initial_capital
+                portfolio.peak_equity = (
+                    latest.peak_equity if latest else cash_sums.get(name, initial_capital)
+                )
+                portfolio.total_commissions = latest.total_commissions if latest else 0.0
+                portfolio.consecutive_losses = latest.consecutive_losses if latest else 0
+                portfolio.cooling_until = (
+                    self.parse_datetime(latest.cooling_until) if latest else None
+                )
+
+                # Reconstruct Position objects from PositionRow
+                portfolio.positions = {}
+                for row in positions:
+                    try:
+                        pos_dict = self._position_row_to_dict(row)
+                        position = Position.from_dict(pos_dict)
+                        # trailing_stop falls back to stop_loss if absent (mirrors JSON path)
+                        position.trailing_stop = float(
+                            pos_dict.get("trailing_stop") or position.stop_loss
+                        )
+                        position.at_breakeven = bool(pos_dict.get("at_breakeven", False))
+                        portfolio.positions[row.symbol] = position
+                    except (ValueError, TypeError, KeyError) as e:
+                        self._logger.warning(
+                            f"[{name}] Skipping position {row.symbol} from DB: {e}"
+                        )
+
+                # Populate trades for CARVER Kelly sizing continuity (Task 6).
+                # TradeRow.pnl_gross → Trade.pnl (gross);
+                # TradeRow.fees     → Trade.exit_commission (keeps net computable).
+                portfolio.trades = []
+                trade_rows = self._db.trades.get_closed(portfolio=name)
+                for tr in trade_rows:
+                    try:
+                        entry_dt = datetime.fromisoformat(tr.entry_ts)
+                        exit_dt = datetime.fromisoformat(tr.exit_ts)
+                        if tr.entry_price <= 0 or tr.shares <= 0:
+                            continue
+                        pnl_pct = (
+                            (tr.exit_price - tr.entry_price) / tr.entry_price * 100
+                            if tr.direction == "long"
+                            else (tr.entry_price - tr.exit_price) / tr.entry_price * 100
+                        )
+                        portfolio.trades.append(
+                            Trade(
+                                symbol=tr.symbol,
+                                direction=tr.direction,
+                                entry_price=tr.entry_price,
+                                exit_price=tr.exit_price,
+                                shares=tr.shares,
+                                pnl=tr.pnl_gross,
+                                pnl_pct=pnl_pct,
+                                exit_reason=tr.exit_reason,
+                                entry_time=entry_dt,
+                                exit_time=exit_dt,
+                                exit_commission=tr.fees,
+                                mae=tr.mae or 0.0,
+                                mfe=tr.mfe or 0.0,
+                                signal_score=tr.signal_score or 0.0,
+                                signal_quality=tr.signal_quality or "",
+                                multiplier=tr.multiplier,
+                            )
+                        )
+                    except (ValueError, TypeError) as e:
+                        self._logger.warning(f"[{name}] Skipping trade {tr.symbol} from DB: {e}")
+
+                self._validate_portfolio_integrity(portfolio)
+
+            self._logger.info("State loaded from V4-DB")
+
+        except Exception as e:
+            self._logger.error(f"Error loading state from V4-DB: {e}")
+            self._logger.info("Starting with fresh state (DB read failed)")
+
+        return metadata
+
+    def _position_row_to_dict(self, p: PositionRow) -> dict[str, Any]:
+        """Convert a PositionRow DTO to the dict shape expected by Position.from_dict."""
+        return {
+            "symbol": p.symbol,
+            "direction": p.direction,
+            "entry_time": p.entry_time,
+            "entry_price": p.entry_price,
+            "current_price": p.current_price,
+            "shares": p.shares,
+            "original_shares": p.original_shares,
+            "stop_loss": p.stop_loss,
+            "trailing_stop": p.trailing_stop,
+            "target": p.target,
+            "entry_commission": p.entry_commission,
+            "at_breakeven": p.at_breakeven,
+            "signal_quality": p.signal_quality,
+            "signal_score": p.signal_score,
+            "atr": p.atr,
+            "highest_price": p.highest_price,
+            "lowest_price": p.lowest_price,
+            "partial_exit_done": p.partial_exit_done,
+            "mae": p.mae,
+            "mfe": p.mfe,
+            "trailing_resets": p.trailing_resets,
+            "multiplier": p.multiplier,
+            "contract_month": p.contract_month,
+            "margin_cost": p.margin_cost,
+            "ib_execution": p.ib_execution,
+            "updated_at": p.updated_at,
+        }
+
+    def _load_state_from_json(
+        self,
+        portfolios: dict[str, Portfolio],
+        initial_capital: float,
+    ) -> dict[str, Any]:
+        """Load state from JSON file into portfolios (legacy path, unchanged).
 
         Args:
             portfolios: Dict of portfolio_key -> Portfolio to populate.
@@ -347,7 +507,7 @@ class StateManager:
         2. Equity = cash + sum(position values) must be consistent
         3. Peak equity should be >= current equity
         """
-        # Check 1: Cash must be non-negative (bug #194 diagnostics — v3.133.2)
+        # Check 1: Cash must be non-negative (bug #194 structural fix — v3.135.0)
         if portfolio.cash < 0:
             clipped_amount = abs(portfolio.cash)
             n_open = len(portfolio.positions)
@@ -367,8 +527,8 @@ class StateManager:
                 f"{t.symbol}({t.pnl:+.2f}/{t.exit_reason[:12]})" for t in portfolio.trades[-5:]
             ]
             self._logger.error(
-                "[%s] NEGATIVE CASH CLIP (bug #194) — cash=$%.2f → $0.00 "
-                "(LOSING $%.2f permanently). "
+                "[%s] NEGATIVE CASH DETECTED (bug #194) — cash=$%.2f "
+                "(DRIFT $%.2f). "
                 "Open positions: %d (entry cost locked: $%.2f). "
                 "Realized: $%+.2f (fees $%.2f). Peak equity: $%.2f. "
                 "Last 5 trades: %s. "
@@ -384,7 +544,11 @@ class StateManager:
                 peak_eq,
                 last_trades,
             )
-            portfolio.cash = 0.0
+            raise ValueError(
+                f"{portfolio.name}: negative cash {portfolio.cash:.2f}. "
+                "Refusing silent clip (bug #194 structural fix). "
+                "Inspect decisions log + cash_events table to find the drift."
+            )
 
         # Check 2: Validate equity consistency
         # Must use IDENTICAL formula as Portfolio.get_equity() to avoid false warnings
@@ -432,14 +596,21 @@ class StateManager:
     def save_state(
         self,
         portfolios: dict[str, Portfolio],
-        scan_count: int,
-        current_regime: str,
-        crypto_regime: str,
-        current_vix: float,
-        last_scan_time: datetime | None,
+        scan_count: int = 0,
+        current_regime: str = "UNKNOWN",
+        crypto_regime: str = "UNKNOWN",
+        current_vix: float = 0.0,
+        last_scan_time: datetime | None = None,
         max_retries: int = 3,
     ) -> bool:
         """Save state with retry logic for I/O failures.
+
+        When a ``trading_db`` was supplied at construction the DB branch
+        writes an atomic snapshot+positions record via ``db.transaction()``
+        first.  The JSON path always runs afterward (shadow / rollback safety).
+
+        NaN or non-finite equity in any portfolio raises ``ValueError``
+        immediately, before any I/O attempt.
 
         Args:
             portfolios: All portfolio objects.
@@ -453,6 +624,11 @@ class StateManager:
         Returns:
             True if state was saved successfully, False otherwise.
         """
+        # DB branch: atomic snapshot + positions write. Raises ValueError on
+        # non-finite equity before touching the JSON path.
+        if self._db is not None:
+            self._save_state_to_db(portfolios)
+
         for attempt in range(max_retries):
             try:
                 self._save_state_internal(
@@ -573,6 +749,122 @@ class StateManager:
             self._logger.warning("StateStore shadow write failed (legacy save succeeded): %s", e)
 
     # =========================================================================
+    # DB SAVE HELPERS
+    # =========================================================================
+
+    def _save_state_to_db(self, portfolios: dict[str, Portfolio]) -> None:
+        """Write snapshot + open positions for every portfolio atomically.
+
+        Raises ``ValueError`` if any portfolio has a non-finite equity or cash
+        value — this must propagate out to callers so they know the save was
+        rejected; the retry loop in ``save_state`` intentionally does NOT
+        catch it.
+        """
+        assert self._db is not None
+        now_iso = datetime.now(UTC).isoformat()
+
+        # Validate before touching the DB — reject the whole batch on any NaN.
+        for p in portfolios.values():
+            equity = p.get_equity()
+            if not math.isfinite(equity) or not math.isfinite(p.cash):
+                raise ValueError(
+                    f"{p.name}: non-finite equity ({equity}) or cash ({p.cash}); refusing DB save"
+                )
+
+        with self._db.transaction() as txn:
+            for p in portfolios.values():
+                txn.snapshots.insert(self._portfolio_to_snapshot_row(p.name, p, now_iso))
+                for sym in p.positions:
+                    txn.positions.upsert(
+                        self._position_to_row(p.name, sym, p.positions[sym], now_iso)
+                    )
+
+    def _portfolio_to_snapshot_row(self, name: str, p: Portfolio, now_iso: str) -> SnapshotRow:
+        """Build a ``SnapshotRow`` from a live ``Portfolio`` object."""
+        from src.persistence.trading_db.dtos import SnapshotRow as _SnapshotRow
+
+        equity = p.get_equity()
+        realized = p.get_realized_equity() - p.initial_capital
+        unrealized = equity - p.get_realized_equity()
+        drawdown_pct = p.get_drawdown()
+
+        # Exclude partial exits from win/loss counts (mirrors Portfolio.to_dict)
+        full_trades = [t for t in p.trades if not getattr(t, "is_partial", False)]
+        wins = sum(1 for t in full_trades if t.pnl >= 0)
+        losses = len(full_trades) - wins
+
+        cooling: str | None = None
+        if p.cooling_until is not None:
+            cooling = (
+                p.cooling_until.isoformat()
+                if hasattr(p.cooling_until, "isoformat")
+                else str(p.cooling_until)
+            )
+
+        return _SnapshotRow(
+            id=None,
+            portfolio=name,
+            ts=now_iso,
+            equity=float(equity),
+            cash=float(p.cash),
+            realized_pnl=float(realized),
+            unrealized_pnl=float(unrealized),
+            fees_total=float(p.total_commissions),
+            open_positions=len(p.positions),
+            heat_pct=0.0,  # computed upstream; not available here
+            peak_equity=float(p.peak_equity),
+            drawdown_pct=float(drawdown_pct),
+            vix=None,
+            consecutive_losses=int(p.consecutive_losses),
+            cooling_until=cooling,
+            total_trades=len(full_trades),
+            wins=wins,
+            losses=losses,
+            total_commissions=float(p.total_commissions),
+        )
+
+    def _position_to_row(
+        self, portfolio: str, symbol: str, pos: Position, now_iso: str
+    ) -> PositionRow:
+        """Build a ``PositionRow`` from a live ``Position`` object."""
+        from src.persistence.trading_db.dtos import PositionRow as _PositionRow
+
+        entry_iso = (
+            pos.entry_time.isoformat()
+            if pos.entry_time is not None and hasattr(pos.entry_time, "isoformat")
+            else str(pos.entry_time or now_iso)
+        )
+        return _PositionRow(
+            portfolio=portfolio,
+            symbol=symbol,
+            entry_time=entry_iso,
+            direction=pos.direction,
+            entry_price=float(pos.entry_price),
+            current_price=float(pos.current_price) if pos.current_price else float(pos.entry_price),
+            shares=float(pos.shares),
+            original_shares=float(pos.original_shares),
+            stop_loss=float(pos.stop_loss),
+            trailing_stop=float(pos.trailing_stop) if pos.trailing_stop is not None else None,
+            target=float(pos.target),
+            entry_commission=float(pos.entry_commission),
+            at_breakeven=bool(pos.at_breakeven),
+            signal_quality=pos.signal_quality or None,
+            signal_score=float(pos.signal_score),
+            atr=float(pos.atr) if pos.atr else None,
+            highest_price=float(pos.highest_price) if pos.highest_price else None,
+            lowest_price=float(pos.lowest_price) if pos.lowest_price else None,
+            partial_exit_done=bool(pos.partial_exit_done),
+            mae=float(pos.mae) if pos.mae else None,
+            mfe=float(pos.mfe) if pos.mfe else None,
+            trailing_resets=int(pos.trailing_resets),
+            multiplier=float(pos.multiplier),
+            contract_month=pos.contract_month or "",
+            margin_cost=float(pos.margin_cost) if pos.margin_cost else None,
+            ib_execution=pos.ib_execution,
+            updated_at=now_iso,
+        )
+
+    # =========================================================================
     # SIGNALS & DECISIONS
     # =========================================================================
 
@@ -586,8 +878,38 @@ class StateManager:
         total_scanned: int = 0,
     ) -> None:
         """Save scanned signals (StateStore ``signals/v4``)."""
+        from dataclasses import dataclass
+
         from src.persistence.store import StateStore
 
+        # DB branch (Phase 2): write to V4-DB signals repo
+        if self._db is not None:
+
+            @dataclass
+            class _SignalAdapter:
+                """Adapter to make dict[str, Any] compatible with SignalLike."""
+
+                symbol: str
+                score: float
+                direction: str
+                price: float
+                stop_loss: float
+                target: float
+                risk_reward: float
+                timestamp: Any
+                confidence: float
+                entry_quality: str
+                recommendation: str
+
+            for sig_dict in signals:
+                try:
+                    sig_obj = _SignalAdapter(**sig_dict)
+                    self._db.signals.save(sig_obj)
+                except Exception:
+                    # Defensive: don't crash on signal save failure
+                    pass
+
+        # Existing legacy path (unchanged):
         try:
             data = {
                 "timestamp": datetime.now(tz=UTC).isoformat(),
@@ -616,7 +938,38 @@ class StateManager:
         reason: str = "",
         details: dict[str, Any] | None = None,
     ) -> None:
-        """Log a trading decision to JSONL file."""
+        """Log a trading decision to DB (if configured) and JSONL file.
+
+        When trading_db is set, decisions are written to db.decisions with
+        Python-layer validation. Invalid type/subtype raises ValueError;
+        we log and continue to JSONL (legacy shadow write for rollback safety).
+        """
+        # DB branch: Write to SQLite if configured
+        if self._db is not None:
+            try:
+                # Extract subtype from details if present
+                subtype = None
+                if details and "subtype" in details:
+                    subtype = details["subtype"]
+
+                # Normalize empty portfolio/symbol to None for SCAN decisions
+                portfolio = portfolio_name or None
+                sym = symbol or None
+
+                self._db.decisions.log(
+                    type=decision_type,
+                    portfolio=portfolio,
+                    symbol=sym,
+                    reason=reason or None,
+                    subtype=subtype,
+                    details=details,
+                )
+            except ValueError as e:
+                # VALID_TYPES/VALID_SUBTYPES validation failed.
+                # Legacy behavior: log decision and continue to JSONL.
+                self._logger.warning(f"Decision not written to DB: {e}")
+
+        # Legacy JSONL append (shadow write for rollback safety)
         try:
             # P2-12 FIX: Rotate before logging to prevent unbounded growth
             self._rotate_decisions_file()

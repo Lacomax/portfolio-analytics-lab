@@ -384,11 +384,29 @@ def _count_consecutive_losses(trades: list[dict[str, Any]]) -> int:
 # ── Collect all data ─────────────────────────────────────────────────────
 
 
-def collect_data() -> dict:
-    """Read all JSON files and aggregate into a single dict for the API."""
+def build_api_data_response(
+    *,
+    trading_db: "Any | None" = None,
+    state_path: Path | None = None,
+) -> dict[str, Any]:
+    """Assemble the /api/data JSON payload.
+
+    Args:
+        trading_db: Phase 3 hook for DB-authoritative reads. In Phase 2 the
+            JSON shadow (written atomically with DB by save_state) is still
+            the authoritative read source. This parameter is accepted for
+            forward-compatibility and is currently unused.
+        state_path: Override path for the portfolio state JSON. Defaults to
+            the module-level STATE_FILE constant. Primarily for test
+            isolation.
+
+    Returns:
+        Dict matching the /api/data response shape consumed by app.js.
+    """
     from src.persistence.store import StateStore
 
-    state = load_json(STATE_FILE)
+    path = state_path or STATE_FILE
+    state = load_json(path)
 
     # Signals live in StateStore signals/v4; fall back to legacy path on miss.
     signals = StateStore().read("signals", "v4", schema_version=1)
@@ -621,6 +639,11 @@ def collect_data() -> dict:
         "config_meta": config_meta,
         "tz_offset": _TZ_OFFSET,
     }
+
+
+def collect_data() -> dict[str, Any]:
+    """Backward-compat alias for build_api_data_response()."""
+    return build_api_data_response()
 
 
 # ── HTTP Server ──────────────────────────────────────────────────────────

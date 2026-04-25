@@ -139,6 +139,10 @@ def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     Returns:
         Tuple of (all_trades, portfolio_state) where portfolio_state maps
         portfolio short name (CON/HYB/SMT/CVR/MAX) to its saved state dict.
+
+    Note (V4-DB Phase 2): paper_trading_v4.json is kept current via StateManager's
+    dual-write (DB + JSON). If a future cutover removes the JSON shadow, this loader
+    should migrate to TradingDB.snapshots + trades queries.
     """
     data_file = Path(__file__).parent.parent / "data" / "paper_trading_v4.json"
 

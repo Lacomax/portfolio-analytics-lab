@@ -23,6 +23,7 @@ from telegram.ext import ContextTypes
 
 from src.core.commission import calculate_overnight_fee, count_overnights
 from src.paper_trading.constants import STATE_FILE
+from src.telegram.commands_basic import _trade_row_to_dict
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
@@ -440,12 +441,27 @@ async def cmd_metrics(
     try:
         from src.analytics.alpha_decay import detect_alpha_decay
 
-        state = await bot._get_cached_state()
-        if state is None:
-            await bot._safe_reply(update, "V4 no ha iniciado aun")
-            return
+        # --- DB path: query V4-DB when bot.trading_db is a real TradingDB instance ---
+        from src.persistence.trading_db import TradingDB as _TradingDB
 
-        portfolios_data = _extract_portfolios(state)
+        _raw_db = getattr(bot, "trading_db", None)
+        if isinstance(_raw_db, _TradingDB):
+            db = _raw_db
+            paper_keys_upper = ["CONSERVATIVE", "HYBRID", "SMART", "CARVER", "MAX"]
+            portfolios_data: dict[str, Any] = {}
+            for pf_upper in paper_keys_upper:
+                pf_lower = pf_upper.lower()
+                rows = db.trades.get_closed(portfolio=pf_upper, limit=10_000)
+                portfolios_data[pf_lower] = {
+                    "trades_history": [_trade_row_to_dict(r) for r in rows],
+                }
+        else:
+            state = await bot._get_cached_state()
+            if state is None:
+                await bot._safe_reply(update, "V4 no ha iniciado aun")
+                return
+            portfolios_data = _extract_portfolios(state)
+
         portfolio_keys = ["conservative", "hybrid", "smart", "carver", "max", "ib"]
         pf_names = ["CON", "HYB", "SMT", "CVR", "MAX", "IB"]
 
