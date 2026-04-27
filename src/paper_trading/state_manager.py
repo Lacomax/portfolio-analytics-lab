@@ -253,32 +253,52 @@ class StateManager:
         return metadata
 
     def _position_row_to_dict(self, p: PositionRow) -> dict[str, Any]:
-        """Convert a PositionRow DTO to the dict shape expected by Position.from_dict."""
+        """Convert a PositionRow DTO to the dict shape expected by Position.from_dict.
+
+        Coerces nullable numeric fields to safe defaults: ``Position.from_dict``
+        bypasses dataclass defaults when keys are explicitly present, so passing
+        a ``None`` here would set the field to ``None`` on the Position.  Any
+        downstream comparison like ``pos.margin_cost > 0`` then crashes with
+        ``TypeError: '>' not supported between instances of 'NoneType' and 'int'``.
+        Surfaced post-cutover 2026-04-27 in ``_validate_portfolio_integrity``
+        + ``Position.__post_init__`` paths.
+
+        Coerce rules:
+        - ``current_price``        -> entry_price (best estimate at load time)
+        - ``highest_price``        -> entry_price (init seed used by exit_engine)
+        - ``lowest_price``         -> entry_price (same)
+        - ``signal_score``         -> 0.0 (neutral)
+        - ``atr``                  -> 0.0 (no volatility info known)
+        - ``mae`` / ``mfe``        -> 0.0 (no excursion observed yet)
+        - ``margin_cost``          -> 0.0 (use notional sizing, not margin)
+        - ``trailing_stop``        -> kept as None; caller falls back to stop_loss
+          via the existing pattern at the load site (``trailing_stop or stop_loss``).
+        """
         return {
             "symbol": p.symbol,
             "direction": p.direction,
             "entry_time": p.entry_time,
             "entry_price": p.entry_price,
-            "current_price": p.current_price,
+            "current_price": p.current_price if p.current_price is not None else p.entry_price,
             "shares": p.shares,
             "original_shares": p.original_shares,
             "stop_loss": p.stop_loss,
-            "trailing_stop": p.trailing_stop,
+            "trailing_stop": p.trailing_stop,  # caller coerces via `or stop_loss`
             "target": p.target,
             "entry_commission": p.entry_commission,
             "at_breakeven": p.at_breakeven,
             "signal_quality": p.signal_quality,
-            "signal_score": p.signal_score,
-            "atr": p.atr,
-            "highest_price": p.highest_price,
-            "lowest_price": p.lowest_price,
+            "signal_score": p.signal_score if p.signal_score is not None else 0.0,
+            "atr": p.atr if p.atr is not None else 0.0,
+            "highest_price": p.highest_price if p.highest_price is not None else p.entry_price,
+            "lowest_price": p.lowest_price if p.lowest_price is not None else p.entry_price,
             "partial_exit_done": p.partial_exit_done,
-            "mae": p.mae,
-            "mfe": p.mfe,
+            "mae": p.mae if p.mae is not None else 0.0,
+            "mfe": p.mfe if p.mfe is not None else 0.0,
             "trailing_resets": p.trailing_resets,
             "multiplier": p.multiplier,
             "contract_month": p.contract_month,
-            "margin_cost": p.margin_cost,
+            "margin_cost": p.margin_cost if p.margin_cost is not None else 0.0,
             "ib_execution": p.ib_execution,
             "updated_at": p.updated_at,
         }
