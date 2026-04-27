@@ -232,7 +232,7 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (3,682 tests, ~50s, skips @pytest.mark.slow)
+# Dev loop (~3,940 tests, ~50s, skips @pytest.mark.slow)
 pytest
 
 # Full suite including slow tests
@@ -268,7 +268,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 195 recurring bug patterns (incl. #193 TSE lot_size, #194 silent cash clip — structurally fixed v3.135.0, #195 DB adapter gross P&L contract) |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 197 recurring bug patterns (incl. #194 silent cash clip — structurally fixed v3.135.0, #195 DB adapter gross P&L contract, #196 VaR/CVaR monotonicity at quantile boundary, #197 `_SignalAdapter` silent TypeError on real scanner dicts) |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---

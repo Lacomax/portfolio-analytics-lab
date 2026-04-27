@@ -240,7 +240,7 @@ The exit engine polls every ~60 seconds and manages stops in-process.
    - Execute entry, record decision
 
 8. SAVE STATE (final)
-   - Write paper_trading_v4.json (+ v3.133.0 shadow to data/state/portfolio/v4.json)
+   - Write data/trading.db (authoritative v3.135.0+) + paper_trading_v4.json (legacy dual-write shadow)
    - Write data/state/heartbeat/paper_v4.json (v3.133.0 StateStore path)
    - Append decisions to v4_decisions.jsonl
 
@@ -269,7 +269,7 @@ All daemons are **separate OS processes** communicating exclusively through JSON
 
 ### IPC File Map
 
-**v3.133.0 note**: 6 of 7 state namespaces migrated to StateStore (`data/state/`). Legacy paths below are shown in parentheses for grep-ability. Portfolio file is C1 dual-write (legacy still authoritative).
+**v3.133.0 note**: 6 of 7 state namespaces migrated to StateStore (`data/state/`). Legacy paths below are shown in parentheses for grep-ability. **v3.135.0 cutover**: `data/trading.db` is now authoritative for positions/trades/snapshots/decisions; `paper_trading_v4.json` is a legacy dual-write shadow (Phase 3a removal pending).
 
 | StateStore path | Writer | Reader | Purpose |
 |-----------------|--------|--------|---------|

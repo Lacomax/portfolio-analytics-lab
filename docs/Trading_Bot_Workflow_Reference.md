@@ -1,13 +1,13 @@
-# Trading Bot v3.130.0 --- Complete Pipeline Workflow Reference
+# Trading Bot v3.135.0 --- Complete Pipeline Workflow Reference
 
-> Updated 2026-04-17. Each `## Slide N` section maps to one PowerPoint slide.
+> Updated 2026-04-27. Each `## Slide N` section maps to one PowerPoint slide.
 > All values cross-referenced against `config.yaml` and source code.
 
 ---
 
 ## Slide 1: Title Slide
 
-**Trading Bot v3.130.0 --- Complete Pipeline Workflow**
+**Trading Bot v3.135.0 --- Complete Pipeline Workflow**
 
 - 6-stage pipeline: Data Gathering -> Signal Scoring -> Entry Filters -> Position Sizing -> Exit Engine -> Risk Management
 - **Unified executor architecture** (v3.103.0): `paper_trader_v4.py` is sole decision engine; IB execution via configurable `executor: paper | ib | both` per portfolio
@@ -1231,7 +1231,7 @@ Checks: existing positions **AND** `cycle_entries` (prevents BTC+ETH same cycle)
 ## Slide 45: Complete Pipeline Flow Diagram
 
 ```
-                    TRADING BOT v3.130.0 --- COMPLETE PIPELINE
+                    TRADING BOT v3.135.0 --- COMPLETE PIPELINE
 ===============================================================================
 
   SCAN CYCLE (every 60s)

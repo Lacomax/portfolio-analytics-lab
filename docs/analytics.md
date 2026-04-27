@@ -6,9 +6,16 @@ The trading bot includes comprehensive analytics for trade performance analysis,
 
 **Current modules**:
 - `src/analytics/alpha_decay.py` -- Strategy degradation detection
-- `src/analytics/tca.py` -- Transaction Cost Analysis (slippage measurement)
 - `src/risk/var_calculator.py` -- VaR/CVaR risk calculator
 - `src/utils/trade_stats.py` -- Trade statistics (win rate, profit factor, expectancy)
+
+**TCA (Transaction Cost Analysis)** is NOT a standalone module; it is distributed:
+- `src.core.types.Position.ib_execution` -- per-position fill data captured at entry
+- `src/ib_live/ib_executor.py` -- updates `ib_execution` for dual paper/IB tracking
+- `src/paper_trading/entry_pipeline.py` -- records signal price for slippage measurement
+- `src/telegram/commands_basic.py::cmd_slippage` -- Telegram `/slippage` aggregates and reports
+
+The "src/analytics/tca.py" sections later in this document describe the original design; the TCA implementation was inlined into the unified executor (v3.103.0+) and lives at the call sites above.
 
 ---
 

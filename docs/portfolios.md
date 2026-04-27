@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-04-17**: Reflects v3.130.0 (audit backlog closure — 64/64 findings; HYBRID redesign v3.127.0 — SMART entries + CARVER sizing, removed HybridCryptoConfig/HybridStockConfig, max_total raised to 12, max_position_pct 20%, IB orphan lifecycle v3.126.0, TWS reset cooldown v3.128.0).
+**Updated 2026-04-27**: Reflects v3.135.0 (audit backlog closure — 64/64 findings; HYBRID redesign v3.127.0 — SMART entries + CARVER sizing, removed HybridCryptoConfig/HybridStockConfig, max_total raised to 12, max_position_pct 20%, IB orphan lifecycle v3.126.0, TWS reset cooldown v3.128.0).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches. Each portfolio can independently route execution via `executor: paper | ib | both` in `config.yaml` (see [docs/configuration.md](configuration.md#unified-ib-executor-v3-1030)).

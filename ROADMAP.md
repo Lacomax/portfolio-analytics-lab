@@ -304,7 +304,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | Metric | Goal | Current | Status |
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + per-portfolio IB | 5 + unified executor | Done |
-| **Tests Passing** | 100% | 100% (3,792 v3.133.2, ~130s parallel) | Done |
+| **Tests Passing** | 100% | 100% (3,920+ v3.135.0, ~130s parallel) | Done |
 | **Known Bugs** | 0 CRIT | 0 CRIT, 0 HIGH (#194 structurally fixed v3.135.0 — `_validate_portfolio_integrity` raises ValueError; #195 DB adapter gross P&L contract documented) | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes + v3.114.0: 118 findings) | Done |
 | **Test Coverage** | 80%+ | **75.12%** post-Fase 3 (v3.133.2, CI run 24762520697). CI gate recalibrated 80 → 75 (matches landed value; pyproject.toml single source). COV-4 tracks the 75 → 80 climb against diffuse gap (scanner, telegram async bodies, indicators/core pure math). | In Progress |
