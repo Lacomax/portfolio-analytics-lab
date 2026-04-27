@@ -1,15 +1,15 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-04-22
+**Last Updated:** 2026-04-24
 
 ---
 
-## Current State (v3.133.2)
+## Current State (v3.135.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.133.2 |
-| **Tests** | 3,792 passing / ~130s parallel full suite (7 slow-deselected). Coverage sprint Fase 1+2+3 added +416 tests across v3.133.1-v3.133.2. |
+| **Version** | v3.135.0 |
+| **Tests** | 3,792+ passing / ~130s parallel full suite (7 slow-deselected). ~130 new tests in v3.135.0. |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75% — recalibrated from 80% in v3.133.2; single source = `pyproject.toml`) |
@@ -28,7 +28,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 
 | Area | Progress | Notes |
 |------|----------|-------|
-| Local Database | 75% | Parquet TTL cache (primary), dead SQLite removed (v3.64). JSON state files remain → v4.0.0 |
+| Local Database | 99% | Parquet TTL cache (primary), dead SQLite removed (v3.64). `data/trading.db` DB-authoritative (v3.135.0 cutover 2026-04-27). Phase 3a legacy JSON removal gated on stabilization. |
 | Backtesting | 90% | CPCV 5-fold + NSGA-II (20 params, Spearman+hit rate, vectorized, GPU) + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 99% | Unified Executor (v3.103.0): paper_trader_v4 is sole decision engine with per-portfolio `executor: both` routing. `ib_live_v4.py` archived (v3.108.0). IB display parity (v3.115.0): multiplier, cash, entry price, /daily+/metrics IB column, TCA slippage tracking. Native IB trailing wired via `ib_executor.use_native_trailing`; other helpers (adaptive algo, real commissions, PnL streaming, IB Scanner, conditional orders) remain in `src/ibkr/` but are not currently wired through the unified executor config (v3.131.0 cleanup). Missing: concurrent multi-portfolio execution |
@@ -213,6 +213,9 @@ Completed 2026-03-10. Extensive IB integration hardening from Deep Audit v8 thro
 - ~~CARVER futures stop floor over-wide~~ **DONE** (v3.119.0: `stop_atr_minimum: 2.5` market override for futures in CARVER)
 - ~~IB /positions shows avg_cost instead of fill_price~~ **DONE** (v3.119.0: uses `ib_execution["fill_price"]` when available)
 - Decision point: capital scaling based on live performance
+- ~~V4-DB Phase 1 (schema + repos)~~ **DONE** (v3.134.0: 8 repos + TradingDB + ReconcileService)
+- ~~V4-DB Phase 2 (daemon wiring + cutover)~~ **DONE** (v3.135.0: DB-authoritative 2026-04-27, drift=0)
+- **V4-DB Phase 3a (legacy removal)** — PLANNED: remove JSON shadow writes, archive data files, retrofit signals enrichment. Gated: 7-day post-cutover stability. See `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`.
 
 **Focus**: Production validation of unified executor, not new features.
 
@@ -222,17 +225,11 @@ Completed 2026-03-10. Extensive IB integration hardening from Deep Audit v8 thro
 
 v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest remaining technical debt while preserving the battle-tested v3.x core.
 
-### Pillar 1: SQLite Trade Database (V4-DB)
+### ~~Pillar 1: SQLite Trade Database (V4-DB)~~ DONE (v3.134.0 + v3.135.0)
 
-**Problem**: JSON state files are fragile, un-queryable, cause backup file spam.
-**Solution**: SQLite database for positions, trades, snapshots, decisions. Follow `signal_store.py` pattern.
-**Effort**: 2-3 days
-**Schema sketch**:
-- `positions` — open positions (replaces `paper_trading_v4.json` portfolio entries)
-- `trades` — closed trades (replaces inline trade lists)
-- `snapshots` — daily equity snapshots (replaces snapshot arrays)
-- `decisions` — entry/exit decisions (replaces `v4_decisions.jsonl`)
-- Migration script for existing JSON data
+**Completed**: `data/trading.db` is the authoritative data store (DB cutover 2026-04-27, drift=0 across 5 portfolios). Paper trader v4, Telegram, dashboard, and CLI all read/write via `TradingDB` facade. `scripts/cutover_v4db.py` + `scripts/backup_trading_db.py` + watchdog daily backup hook.
+
+**Phase 3a (pending)**: Remove legacy JSON dual-write shadow in `state_manager.py`, archive `data/paper_trading_v4.json` to `archive/data_v4_pre_db/`, retrofit signals save-path enrichment. Gated: 7-day post-cutover stabilization. Spec: `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`.
 
 ### Pillar 2: Async Scanner (V4-ASYNC)
 
@@ -257,7 +254,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest remain
 
 ```
 Feb 2026    V4-CICD ████████████████ DONE (v3.78+v3.79)
-May 2026    V4-DB ████████████████
+Apr 2026    V4-DB   ████████████████ DONE (v3.134.0+v3.135.0; Phase 3a cleanup pending)
 June 2026   V4-ASYNC ████████████
 July 2026   V4-MULTI ████████████████████
 August 2026 Integration testing + stabilization
@@ -308,16 +305,16 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 |--------|------|---------|--------|
 | **Portfolios** | 5 paper + per-portfolio IB | 5 + unified executor | Done |
 | **Tests Passing** | 100% | 100% (3,792 v3.133.2, ~130s parallel) | Done |
-| **Known Bugs** | 0 CRIT | 0 CRIT (1 HIGH instrumented — #194 silent cash clip, diagnostic logging landed v3.133.2, true fix pending) | In Progress |
+| **Known Bugs** | 0 CRIT | 0 CRIT, 0 HIGH (#194 structurally fixed v3.135.0 — `_validate_portfolio_integrity` raises ValueError; #195 DB adapter gross P&L contract documented) | Done |
 | **Security Audit** | 0 CRIT, 0 HIGH | 0 CRIT, 0 HIGH (v3.81.0: 96 fixes + v3.114.0: 118 findings) | Done |
 | **Test Coverage** | 80%+ | **75.12%** post-Fase 3 (v3.133.2, CI run 24762520697). CI gate recalibrated 80 → 75 (matches landed value; pyproject.toml single source). COV-4 tracks the 75 → 80 climb against diffuse gap (scanner, telegram async bodies, indicators/core pure math). | In Progress |
 | **Type Checking** | 0 errors | ruff 0 (28 rules), mypy --strict 0, pyright strict 0 | Done |
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | Unified executor (v3.103.0), archived ib_live_v4 (v3.108.0), IB display parity (v3.115.0), kill switches (v3.116.0), futures expiry validator (v3.117.2), IB always visible (v3.117.5), max_risk_at_stop_pct + /positions fill_price (v3.119.0) | Done |
-| **Bug Patterns** | 30+ | 194 in `docs/BUG_PREVENTION.md` (+#192 StateStore test pollution, +#193 TSE lot_size in v3.133.1, +#194 silent cash clip in v3.133.2) | Done |
+| **Bug Patterns** | 30+ | 195 in `docs/BUG_PREVENTION.md` (+#194 silent cash clip fixed v3.135.0, +#195 DB adapter gross P&L contract) | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
-| **v4.0.0: Trade DB** | SQLite replaces JSON | Not started | Planned (May 2026) |
+| **v4.0.0: Trade DB** | SQLite replaces JSON | **Done** (v3.135.0 cutover 2026-04-27); Phase 3a cleanup planned | Done |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
 | **v4.0.0: Multi-IB** | 2-3 portfolios | Phase 1 done (unified executor, v3.103.0) | In Progress |
 | **v4.0.0: CI/CD** | Automated gate | 4 CI jobs + 12 pre-commit hooks (v3.78+v3.79) | **Done** |
@@ -392,7 +389,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 
 ---
 
-**Next Review:** End of April (Apr 30, 2026)
+**Next Review:** End of May (May 31, 2026) — after V4-DB Phase 3a stabilization window
 
 ---
 

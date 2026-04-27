@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-04-22 — v3.133.2
+**Updated**: 2026-04-24 — v3.135.0
 
 ---
 
@@ -10,7 +10,7 @@ The original 7-area brainstorming list from early in the project has been reconc
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
-| 1 | Base de Datos Local (SQLite OHLCV + trades) | **75% done** | Parquet TTL cache = primary. Dead SQLite OHLCV store deleted (v3.64). Trade state still in JSON. → **V4-DB** |
+| 1 | Base de Datos Local (SQLite OHLCV + trades) | **99% done** | Parquet TTL cache = primary. Dead SQLite OHLCV store deleted (v3.64). `data/trading.db` DB-authoritative (v3.135.0 cutover 2026-04-27). Phase 3 (legacy JSON removal) gated on 7-day stabilization. → **V4-DB-P3A** |
 | 2 | Mejoras Backtesting (walk-forward, VectorBT) | **90% done** | CPCV 5-fold + NSGA-II optimizer (20 params, Spearman+hit rate, vectorized, GPU) + TCA + ~750x optimizer speedup. Signal degradation curves deferred. → **BT-1, BT-2, BT-3** |
 | 3 | Investigación Reddit (sentiment, alt data) | **N/A** | Research activity, not a code feature. Removed from roadmap. |
 | 4 | Integración IB TWS (live trading) | **99% done** | Unified Executor (v3.103.0): paper_trader_v4 is sole decision engine, IB execution via `executor: paper | ib | both` per portfolio. `ib_live_v4.py` archived (v3.108.0). IB display parity across all Telegram commands (v3.115.0): multiplier, cash, entry price, /daily+/metrics IB column. Remaining: production validation + regime-based rotation. → **IB-3** |
@@ -40,14 +40,15 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Pillar | Description | Effort | Depends On |
 |----|--------|-------------|--------|------------|
-| V4-DB | **SQLite Trade Database** | Replace JSON state files with SQLite. JSON is fragile, un-queryable, causes backup file spam. Follow `signal_store.py` pattern (already uses SQLite). Schema: positions, trades, snapshots, decisions. Migration script for existing JSON data. | 2-3 days | — |
+| ~~V4-DB~~ | ~~**SQLite Trade Database**~~ | **DONE** (v3.134.0 Phase 1 + v3.135.0 Phase 2). `data/trading.db` authoritative since cutover 2026-04-27 (drift=0). Legacy JSON dual-write shadow pending removal in Phase 3a (gated on 7-day stabilization + operator confirm). | — | — |
+| V4-DB-P3A | **V4-DB Phase 3a** | Remove legacy JSON shadow writes in `state_manager.py`, archive JSON files to `archive/data_v4_pre_db/`, retrofit signals save-path enrichment. Gated: operator cutover done + 7-day stability window. Spec: `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`. | 1-2 days | V4-DB cutover stable |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
 | V4-MULTI | **Multi-Portfolio IB Live** | **Phase 1 DONE** (v3.103.0): Unified executor, `ib_live_v4.py` archived (v3.108.0), IB display parity (v3.115.0). Phase 2 remaining: concurrent IB execution across 2-3 portfolios with shared connection + cross-portfolio position tracking (requires V4-DB). | 1-2 days | V4-DB |
 | ~~V4-CICD~~ | ~~**CI/CD Pipeline**~~ | **DONE** (v3.78.0 + v3.79.0): GitHub Actions 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%). Pre-commit 12 hooks. Ruff 28 rule groups. | — | — |
 
 ### Execution Order
 1. ~~**V4-CICD**~~ DONE (v3.78.0 + v3.79.0)
-2. **V4-DB** (week 1-2)
+2. ~~**V4-DB**~~ DONE (v3.134.0 + v3.135.0; Phase 3a cleanup pending)
 3. **V4-ASYNC** (week 3-4)
 4. **V4-MULTI** (week 5-6, depends on V4-DB)
 
@@ -88,6 +89,8 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.135.0: V4-DB Phase 2 — `data/trading.db` wired into paper_trader_v4, Telegram, dashboard, CLI. `scripts/cutover_v4db.py` + `scripts/backup_trading_db.py` + watchdog daily backup hook at ≥02:00. Bug #194 structurally fixed (raises `ValueError` instead of silent clip). `src/telegram/_db_helpers.py` extracted (PR #36). VaR monotonicity fix (PR #32). `_SignalAdapter` save-path fix (PR #37). ~130 new tests. DB cutover 2026-04-27: drift=0. | v3.135.0 |
+| — | v3.134.0: V4-DB Phase 1 — `src/persistence/trading_db/` subpackage (8 repos + TradingDB facade + ReconcileService + migration runner + Hypothesis property tests). 99 new tests. No daemon wiring yet. | v3.134.0 |
 | — | v3.133.2: Coverage sprint Fase 3 CLOSED (+110 tests, commands_market/scanner helpers + commands_analytics branches + trading_calendar branches). CI gate recalibrated 80 → 75 (pyproject.toml single source; landed 75.12%). COV-3 CLOSED, COV-4 OPEN. Bug #194 diagnostic: silent cash clip drains paper equity (HYB/MAX ~620€ gap observed, clip now logs full snapshot). Operational: HYB/MAX manually reset post-audit. | v3.133.2 |
 | — | v3.133.1: Bug #193 TSE `lot_size=100` (IB error 461 on live 7267.T). Coverage sprint Fase 1+2 (+306 tests, 66% → ~73-74%). Bug #192 post-mortem (StateStore test pollution). StateStore atomic-write 3-retry (Windows WinError 5). | v3.133.1 |
 | — | v3.133.0: StateStore migrations 6/7 namespaces (pause/breakers/cache/heartbeat/ipc_queue/signals) + portfolio C1 dual-write. Signal-scorer decomposition (IndicatorPipeline + pure helpers). +26 Hypothesis property tests. | v3.133.0 |
