@@ -2,7 +2,7 @@
 
 ## Five Portfolio Architecture
 
-**Updated 2026-04-17**: Reflects v3.130.0 (audit backlog closure — 64/64 findings; HYBRID redesign v3.127.0 — SMART entries + CARVER sizing, removed HybridCryptoConfig/HybridStockConfig, max_total raised to 12, max_position_pct 20%, IB orphan lifecycle v3.126.0, TWS reset cooldown v3.128.0).
+**Updated 2026-04-27**: Reflects v3.135.0 (audit backlog closure — 64/64 findings; HYBRID redesign v3.127.0 — SMART entries + CARVER sizing, removed HybridCryptoConfig/HybridStockConfig, max_total raised to 12, max_position_pct 20%, IB orphan lifecycle v3.126.0, TWS reset cooldown v3.128.0).
 Historical data archived in `data/archive/agg_reddit_backup_*.json`.
 
 V4 runs **five portfolios** simultaneously to compare different trading approaches. Each portfolio can independently route execution via `executor: paper | ib | both` in `config.yaml` (see [docs/configuration.md](configuration.md#unified-ib-executor-v3-1030)).
@@ -78,12 +78,12 @@ All portfolios use ATR-based exits with per-portfolio overrides from CPCV optimi
 | Parameter | CON | HYBRID | SMART | CARVER | MAX |
 |-----------|-----|--------|-------|--------|-----|
 | **Breakeven** | 0.75% | 0.5% | 0.75% | 0.75% | 1.25% (crypto) / 0.5% (stock) |
-| **Trailing stock** | 2.0x (global) | 1.5x | 2.5x | 2.0x (global) | 2.5x |
-| **Trailing crypto** | 2.0x (global) | 2.0x (global) | 1.0x | 2.0x (global) | 2.0x |
+| **Trailing stock** | 2.0x (global) | 2.5x | 2.5x | 2.0x (global) | 2.5x |
+| **Trailing crypto** | 2.0x (global) | 1.0x | 1.0x | 2.0x (global) | 2.0x |
 | **Tier1 trigger** | 2.0% (global) | 2.0% (global) | 2.0% (global) | 2.0% (global) | 2.0% (crypto), 2.0% (stock) |
-| **Partial exit** | 1.5% | 2.0% | 1.5% (global) | 2.0% | 1.5% (crypto) / 2.0% (stock) |
+| **Partial exit** | 1.5% | 1.5% (global) | 1.5% (global) | 1.5% | 1.5% (crypto) / 2.0% (stock) |
 | **Stop ATR min** | 4.5 | 3.0 | 3.0 | 4.5 (2.5 for futures) | 3.0 |
-| **Max entries/day** | - | - | 6 | 6 | - |
+| **Max entries/day** | - | 20 | 20 | 20 | - |
 
 ### IB Live: Native Trailing Stops (v3.95.0)
 
@@ -310,7 +310,7 @@ Per-symbol rolling performance filter that temporarily blocks consistently losin
 
 ### Daily Entry Limit (v3.78.0)
 
-SMART and CARVER portfolios are capped at **6 entries per day** via `max_entries_per_day: 6`. Performance analysis showed these portfolios were making 11 entries/day, causing $279-$292 in commission drag. Other portfolios (CON, HYBRID, MAX) have no daily cap.
+HYBRID, SMART, and CARVER portfolios have a soft cap of **20 entries per day** via `max_entries_per_day: 20` (raised from 6 after commission drag was addressed via the commission-aware filter). CON and MAX have no daily cap.
 
 ### Forex Entry Threshold Scaling (v3.116.1-v3.116.2)
 
@@ -476,7 +476,6 @@ signal_aware_trailing_v2:
   enabled: true
   portfolios: [hybrid, smart, carver]
   max_holds_per_position: 3
-  max_resets_per_position: 2  # V1-style resets (stop pulled back to entry)
   cooldown_minutes: 30
   min_opposing_score: 25  # Threshold for "opposing" signal
 ```

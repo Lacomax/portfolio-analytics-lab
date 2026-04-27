@@ -2,7 +2,7 @@
 
 Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.130.0
+**Current Version**: v3.135.0
 
 ## Quick Start
 
@@ -41,7 +41,8 @@ tradebot/
       app.js                            # Client-side renderer (~1,800 LOC)
       style.css                         # Styles: dynamic classes, pagination, a11y (147 LOC)
   data/
-    paper_trading_v4.json               # V4 portfolio state (legacy authoritative)
+    trading.db                          # V4-DB: authoritative (positions, trades, snapshots, decisions — v3.135.0+)
+    paper_trading_v4.json               # V4 portfolio state (legacy dual-write shadow post-cutover; Phase 3a removal pending)
     ib_live_v4.json                     # IB Live portfolio state (legacy)
     state/signals/v4.json               # Real-time scanned signals (v3.133.0 StateStore)
     state/heartbeat/paper_v4.json       # Daemon heartbeat (v3.133.0 StateStore)
@@ -208,7 +209,8 @@ Reusable table component used by Positions, Trades, and Signals sections.
 ## Data Sources
 
 The dashboard reads from:
-- `data/paper_trading_v4.json` - V4 portfolio state (equity, positions, trades)
+- `data/trading.db` - V4 portfolio state (positions, trades, snapshots, decisions — authoritative since v3.135.0 cutover 2026-04-27)
+- `data/paper_trading_v4.json` - V4 portfolio state (legacy dual-write shadow, pending removal in Phase 3a)
 - `data/ib_live_v4.json` - IB Live portfolio state (legacy, read-only for historical equity curve)
 - `data/state/signals/v4.json` - Real-time signal scanner results (v3.133.0 StateStore path; was `data/v4_signals.json`)
 - `data/symbol_names.json` - Human-readable symbol names
@@ -282,5 +284,5 @@ python daemon_watchdog.py --stop-all
 
 ---
 
-**Version**: v3.130.0
-**Last Updated**: 2026-04-16
+**Version**: v3.135.0
+**Last Updated**: 2026-04-27

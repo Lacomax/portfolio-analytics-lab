@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **194 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **197 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -146,7 +146,12 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `scripts/dashboard_static/app.js` | Client-side dashboard renderer (~1,850 LOC) |
 | `config.yaml` | **Single source of truth** - all constants |
 | `src/config/` | Config package (78 dataclasses + loader + validation) |
-| `data/paper_trading_v4.json` | V4 portfolio state (legacy authoritative; StateStore shadow at `data/state/portfolio/v4.json` since v3.133.0 — C1 dual-write only) |
+| `data/trading.db` | **V4-DB: authoritative trade database** (positions, trades, snapshots, decisions, signals, breaker_events — DB-authoritative since v3.135.0 cutover) |
+| `data/paper_trading_v4.json` | V4 portfolio state (legacy dual-write shadow post-v3.135.0 cutover; will be archived in Phase 3) |
+| `scripts/cutover_v4db.py` | DB cutover tool (`--dry-run` / `--apply` / `--verify` / `--migrate-breakers`) |
+| `scripts/backup_trading_db.py` | Hot SQLite backup via `sqlite3.Connection.backup()` + gzip + retention |
+| `src/telegram/_db_helpers.py` | Shared DB helpers for Telegram handlers (`get_trading_db`, `trade_row_to_dict`, `signal_row_to_dict`) |
+| `src/persistence/trading_db/` | TradingDB subpackage (8 repos + facade + ReconcileService + migrations — v3.134.0) |
 | `data/ib_live_v4.json` | IB Live V4 state (DEPRECATED -- legacy reads only) |
 | `data/state/signals/v4.json` | Real-time scanned signals (migrated from `data/v4_signals.json` in v3.133.0) |
 | `data/state/heartbeat/` | Per-daemon heartbeats (`paper_v4.json`, `telegram.json`, `dashboard.json`) — migrated from `data/heartbeat_*.json` in v3.133.0 |
@@ -267,10 +272,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-20**: v3.133.0 — StateStore migrations (Tasks #6/#9). 6 of 7 namespaces migrated to `data/state/`: `pause/`, `breakers/`, `cache/`, `heartbeat/`, `ipc_queue/`, `signals/`. Portfolio C1 dual-write only (legacy authoritative). Task #7 signal-scorer decomposition: `IndicatorPipeline` extracted + 4 pure helpers at module level. Task #10: 26 Hypothesis property tests (+3 circuit-breaker invariants). Dead-code sweep: 5 `__main__` demo blocks deleted.
-**2026-04-21**: v3.133.1 — TSE lot_size fix (bug #193 — IB error 461 on 7267.T live entry: 18 TSEJ symbols now carry `lot_size: 100`; `round_shares_to_lot` in `src/core/position_sizer.py`; applied in `entry_pipeline.py` before `min_position_value` check). Coverage sprint Fase 1+2: +306 tests across 8 modules (live_fetcher, sector_ranking, signal_store, order_monitor, ib_live/helpers, orders, connector, ib_executor). StateStore atomic-write 3-retry on Windows WinError 5. Bug #192 documented (StateStore migration without autouse fixture → tests write to prod). Tests 3,373 → 3,682. Coverage 66% → ~73-74% (below 80% CI gate; Fase 3 deferred).
-**2026-04-22**: v3.133.2 — Coverage sprint Fase 3 closed (COV-3 DONE): +110 tests across `telegram/commands_market.py` (30, helpers pattern), `paper_trading/scanner.py` (17, helpers pattern), `telegram/commands_analytics.py` (27, branches pattern — sibling file), `trading_calendar.py` (36, branches). CI gate recalibrated 80 → 75 (`pyproject.toml fail_under = 75`, removed `--cov-fail-under=80` flag from `ci.yml` — pyproject.toml is now single source). Coverage landed at **75.12%** (CI run 24762520697). COV-4 opens (75 → 80, diffuse gap). Bug #194 diagnostic only: silent cash clip in `_validate_portfolio_integrity` permanently drains equity (observed ~620€ gap on HYBRID/MAX); log now dumps clip amount + positions + realized + last 5 trades. Operational: HYB/MAX manually reset after audit.
-**Bug prevention**: #194 (silent cash clip drains paper equity — `_validate_portfolio_integrity` clips negative cash to zero without audit record; discovered via HYB/MAX equity reconstruction, diagnostic logging added in v3.133.2, true fix pending). #193 (TSE lot_size=100 — discovered via live Telegram /signals error, fix touches `SymbolEntry` + 18 JSON entries + `round_shares_to_lot` + entry pipeline).
+**2026-04-22**: v3.133.2 — Coverage sprint Fase 3 closed (COV-3 DONE): +110 tests across `telegram/commands_market.py`, `paper_trading/scanner.py`, `telegram/commands_analytics.py`, `trading_calendar.py`. CI gate recalibrated 80 → 75. Coverage landed at **75.12%** (CI run 24762520697). Bug #194 diagnostic: silent cash clip in `_validate_portfolio_integrity` drains equity; true fix deferred.
+**2026-04-23**: v3.134.0 — V4-DB Phase 1: `src/persistence/trading_db/` subpackage (8 repos + TradingDB facade + ReconcileService + migration runner). 99 new tests. No daemon wiring yet.
+**2026-04-24**: v3.135.0 — V4-DB Phase 2: paper_trader_v4, Telegram, dashboard, CLI now use `data/trading.db` (DB-authoritative). `scripts/cutover_v4db.py` + `scripts/backup_trading_db.py` + watchdog daily backup hook. Bug #194 structurally fixed (`_validate_portfolio_integrity` raises `ValueError` instead of silently clipping cash). `src/telegram/_db_helpers.py` extracted. ~130 new tests. DB cutover ran 2026-04-27 (drift=0 across 5 portfolios).
+**Bug prevention**: #197 (`_SignalAdapter` silent TypeError — `except Exception: pass` swallowed field-rename mismatch, leaving DB signals empty post-cutover; fix: explicit mapping + `logger.warning`). #196 (VaR/CVaR monotonicity — `abs(x)` at quantile boundary violates `VaR(c_hi)>=VaR(c_lo)`; fix: `max(0.0, -x)`; found by Hypothesis). #195 (DB adapter gross P&L contract — `_trade_row_to_dict` must preserve `Trade.pnl == pnl_gross`; net regression caught in v3.135.0 review).
 
 ---
 
@@ -313,7 +318,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 
 ### 4. Core Modules (Production)
 
-`src/calendar`, `src/config`, `src/core`, `src/dashboard`, `src/ib_live`, `src/market_data`, `src/regime`, `src/risk`, `src/signals`, `src/utils`
+`src/calendar`, `src/config`, `src/core`, `src/ib_live`, `src/market_data`, `src/regime`, `src/risk`, `src/signals`, `src/utils`
 
 ---
 
@@ -331,7 +336,7 @@ sys.path.insert(0, ...)  # NEVER DO THIS
 ## Design Patterns
 
 **Required**: Dataclasses for DTOs, Factory methods (`TradingConfig.from_yaml()`), Dependency injection, Strategy pattern (`BaseExecutor` protocol for paper/IB execution)
-**Prohibited**: Mixed-concern modules (enums + DTOs + logic all in one file — see `findings/LOC_AUDIT_2026-04-17.md`), `sys.path.insert`, Generic `except Exception: pass`, Duplicate types
+**Prohibited**: Mixed-concern modules (enums + DTOs + logic all in one file — see `archive/findings/LOC_AUDIT_2026-04-17.md`), `sys.path.insert`, Generic `except Exception: pass`, Duplicate types
 **Soft signal**: Files > 1,000 LOC should be reviewed for cohesion; decompose only when distinct concerns coexist (not size alone)
 
 ---
@@ -345,7 +350,7 @@ All checks enforced by `.pre-commit-config.yaml` + `.github/workflows/ci.yml`:
 | **ruff** | 40+ rule groups in `pyproject.toml [tool.ruff.lint]` with justified ignore list — do NOT migrate to `select = ["ALL"]` without a team decision | `ruff check src/ cli/ scripts/` must exit clean |
 | **mypy** | `strict = true` + `warn_return_any`, `disallow_any_generics`, `disallow_untyped_defs`, `disallow_untyped_calls`, `disallow_incomplete_defs`, `check_untyped_defs`, `no_implicit_optional`, `warn_redundant_casts`, `warn_unused_ignores`, `warn_no_return` | `mypy src/ --strict` must report 0 errors |
 | **pyright** | strict mode on `src/` | `pyright src/` must report 0 errors |
-| **pytest** | `-m "not slow" -n auto` by default | `pytest -q` must pass; CI enforces `--cov-fail-under=80` |
+| **pytest** | `-m "not slow" -n auto` by default | `pytest -q` must pass; CI gate = 75% (`pyproject.toml fail_under = 75` — single source) |
 
 **Type safety guidance**: prefer `Protocol` over `Any` for duck-typed arguments. See `CircuitBreakerConfigLike` (src/risk/circuit_breaker.py) and `SignalLike` (src/persistence/signal_store.py) as examples.
 
@@ -369,7 +374,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 ---
 
-## Bug Prevention (Top 15 — full 194-item guide in `docs/BUG_PREVENTION.md`)
+## Bug Prevention (Top 15 — full 195-item guide in `docs/BUG_PREVENTION.md`)
 
 1. **Config sync (2 files)**: config.yaml + src/config/dataclasses.py. Loader bridges; trading_config re-imports (v3.132.5).
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info

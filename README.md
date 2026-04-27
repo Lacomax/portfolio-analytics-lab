@@ -1,10 +1,10 @@
-# Trading Bot v3.133.2
+# Trading Bot v3.135.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3792](https://img.shields.io/badge/tests-3792%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 3792+](https://img.shields.io/badge/tests-3792%2B%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -19,8 +19,9 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Unified Executor** - Paper + IB execution via `executor: paper | ib | both` per portfolio (v3.103.0)
 - **Cross-Asset Macro Scorer** - BHP+copper+VIX composite z-score for AUDUSD-FX
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
-- **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75% — recalibrated from 80% in v3.133.2; single source = `pyproject.toml`)
-- **3,792 Tests** - 100% pass rate (+ 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
+- **SQLite Trade Database** - `data/trading.db` authoritative since v3.135.0 (DB cutover 2026-04-27); legacy JSON dual-write shadow preserved for Phase 3 removal
+- **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%; single source = `pyproject.toml`)
+- **3,792+ Tests** - 100% pass rate (+ 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -231,7 +232,7 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (3,682 tests, ~50s, skips @pytest.mark.slow)
+# Dev loop (~3,940 tests, ~50s, skips @pytest.mark.slow)
 pytest
 
 # Full suite including slow tests
@@ -267,7 +268,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 194 recurring bug patterns (incl. #192 StateStore test pollution, #193 TSE lot_size, #194 silent cash clip) |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 197 recurring bug patterns (incl. #194 silent cash clip — structurally fixed v3.135.0, #195 DB adapter gross P&L contract, #196 VaR/CVaR monotonicity at quantile boundary, #197 `_SignalAdapter` silent TypeError on real scanner dicts) |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -291,9 +292,11 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
-- **v3.133.2** (2026-04-22): Coverage sprint Fase 3 CLOSED (+110 tests across commands_market + scanner + commands_analytics + trading_calendar). CI gate recalibrated 80 → 75 (`pyproject.toml fail_under = 75`, removed `--cov-fail-under=80` flag from `ci.yml` — pyproject is single source). Coverage landed at **75.12%** (CI run 24762520697). Bug #194 diagnostic: silent cash clip in `_validate_portfolio_integrity` permanently drains paper equity (~620€ gap on HYBRID/MAX); log now dumps full snapshot on clip. True fix pending. Operational: HYB/MAX manually reset post-audit.
-- **v3.133.1** (2026-04-21): TSE lot_size fix (bug #193 — IB error 461 on Japan stocks, 18 TSEJ symbols). Coverage sprint Fase 1+2 (8 commits, +306 tests across live_fetcher/sector_ranking/signal_store/order_monitor/helpers/orders/connector/ib_executor). StateStore atomic-write 3-retry on Windows WinError 5. Bug #192 documented (StateStore migration test pollution).
-- **v3.133.0** (2026-04-20): StateStore migrations — 6 of 7 namespaces under `data/state/` (pause/breakers/cache/heartbeat/ipc_queue/signals), portfolio C1 dual-write only. Signal-scorer decomposition (IndicatorPipeline + pure helpers). +26 Hypothesis property tests (incl. 3 circuit-breaker state-machine invariants).
+- **v3.135.0** (2026-04-24): V4-DB Phase 2 — paper_trader_v4, Telegram, dashboard, CLI now read/write `data/trading.db`. Cutover script (`scripts/cutover_v4db.py`) + hot backup (`scripts/backup_trading_db.py`) + daily watchdog hook at 02:00. Bug #194 structurally fixed (`_validate_portfolio_integrity` raises `ValueError` instead of silently clipping cash). Telegram `_db_helpers.py` extracted (PR #36). ~130 new tests.
+- **v3.134.0** (2026-04-23): V4-DB Phase 1 — `src/persistence/trading_db/` subpackage landed (8 repos + TradingDB facade + ReconcileService + Hypothesis property tests). No daemon wiring yet.
+- **v3.133.2** (2026-04-22): Coverage sprint Fase 3 CLOSED (+110 tests). CI gate recalibrated 80 → 75. Coverage landed at **75.12%**. Bug #194 diagnostic added (true fix landed in v3.135.0).
+- **v3.133.1** (2026-04-21): TSE lot_size fix (bug #193 — IB error 461 on Japan stocks, 18 TSEJ symbols). Coverage sprint Fase 1+2 (+306 tests). StateStore atomic-write 3-retry on Windows WinError 5.
+- **v3.133.0** (2026-04-20): StateStore migrations — 6 of 7 namespaces under `data/state/`. Signal-scorer decomposition (IndicatorPipeline). +26 Hypothesis property tests.
 - **v3.132.x** (2026-04-19): Config trinity Phase 1a-1c closed (4-file sync → 2), AssetClass polymorphic enum, −1,086 LOC parity tests replaced by property invariants
 - **v3.130.0** (2026-04-17): Audit cleanup complete — 64/64 findings fixed, IB executor hot-path guards, NaN/falsy data-path hardening
 - **v3.128.0** (2026-04-16): Fix main loop hang during TWS server reset — 5-min cooldown after Error 1100, `isConnected()` guards
