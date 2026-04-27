@@ -33,6 +33,7 @@ import logging
 import os
 import signal
 import time
+from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
@@ -184,6 +185,73 @@ def _should_init_ib(config: TradingConfig, portfolio_names: list[str]) -> bool:
     if not config.ib_executor_enabled:
         return False
     return any(config.get_executor(p) in ("ib", "both") for p in portfolio_names)
+
+
+def _connect_ib_with_backoff(
+    *,
+    host: str,
+    port: int,
+    client_id: int,
+    logger: logging.Logger,
+    max_wait_sec: int = 600,
+    sleep_fn: Callable[[float], None] | None = None,
+) -> tuple[Any, int, int]:
+    """Connect to IB with exponential backoff. Returns (connector, attempts, elapsed).
+
+    Connector is None when all retry budget is exhausted.
+
+    Backoff schedule: 5s, 10s, 20s, 40s, then 60s cap. Total budget defaults
+    to 10 minutes. Handles cold-start race when TWS GUI loads before its API
+    socket is ready (login + market data subs + secdef cache can take 2-5
+    minutes on a cold restart). Without this loop, the daemon would abandon
+    after IBKRConnector's internal 5-round attempt (~2 minutes) and run
+    paper-only until manual restart.
+
+    Args:
+        host: IB API host (typically 127.0.0.1).
+        port: IB API port (7497 paper, 7496 live).
+        client_id: client_id to advertise.
+        logger: logger for retry messages.
+        max_wait_sec: total seconds before abandoning. Default 600 (10 min).
+        sleep_fn: injected sleep function; defaults to time.sleep. Use a noop
+            in tests to avoid real waits.
+
+    Returns:
+        (connector_or_None, attempts_made, elapsed_seconds).
+    """
+    from src.ibkr.connector import IBKRConnector
+
+    sleep = sleep_fn if sleep_fn is not None else time.sleep
+    elapsed = 0
+    attempt = 0
+    connector: Any = None
+    while elapsed < max_wait_sec:
+        attempt += 1
+        connector = IBKRConnector(host=host, port=port, client_id=client_id)
+        if connector.connect():
+            logger.info("IB connected on attempt %d (after %ds)", attempt, elapsed)
+            return connector, attempt, elapsed
+        # Backoff schedule: 5, 10, 20, 40, then cap at 60
+        backoff = min(5 * (2 ** (attempt - 1)), 60)
+        # Don't sleep past the budget
+        backoff = min(backoff, max_wait_sec - elapsed)
+        if backoff <= 0:
+            break
+        logger.info(
+            "IB connect attempt %d failed; retrying in %ds (elapsed=%ds, budget=%ds)",
+            attempt,
+            backoff,
+            elapsed,
+            max_wait_sec,
+        )
+        sleep(backoff)
+        elapsed += backoff
+    logger.warning(
+        "IB connection failed after %d attempts in %ds -- IB executor disabled for this session",
+        attempt,
+        elapsed,
+    )
+    return None, attempt, elapsed
 
 
 # =============================================================================
@@ -393,21 +461,22 @@ class PaperTraderV4:
             self._reconcile_startup()
 
     def _init_ib_connection(self) -> None:
-        """Initialize IB connection for portfolios with executor: both/ib."""
+        """Initialize IB connection for portfolios with executor: both/ib.
+
+        Uses exponential backoff (up to 10 min) to absorb the cold-start race
+        when TWS API server is not yet ready. See _connect_ib_with_backoff.
+        """
         try:
             from src.ib_live.ib_executor import IBExecutor
-            from src.ibkr.connector import IBKRConnector
 
-            connector = IBKRConnector(
+            connector, _, _ = _connect_ib_with_backoff(
                 host=self.config.ib_executor_host,
                 port=self.config.ib_executor_port,
                 client_id=self.config.ib_executor_client_id,
+                logger=self._logger,
             )
-            if not connector.connect():
-                self._logger.warning(
-                    "IB connection failed -- IB executor disabled for this session"
-                )
-                return
+            if connector is None:
+                return  # Helper already logged the abandonment
 
             self._ib_executor = IBExecutor(
                 connector=connector,
