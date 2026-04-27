@@ -15,7 +15,7 @@ The trading bot includes comprehensive analytics for trade performance analysis,
 - `src/paper_trading/entry_pipeline.py` -- records signal price for slippage measurement
 - `src/telegram/commands_basic.py::cmd_slippage` -- Telegram `/slippage` aggregates and reports
 
-The "src/analytics/tca.py" sections later in this document describe the original design; the TCA implementation was inlined into the unified executor (v3.103.0+) and lives at the call sites above.
+TCA was inlined into the unified executor (v3.103.0+) and lives at the call sites above; there is no standalone `src/analytics/tca.py`.
 
 ---
 
@@ -102,30 +102,18 @@ AlphaDecayMetrics(
 
 ---
 
-## src/analytics/tca.py
+## Transaction Cost Analysis (TCA)
 
-### Purpose
+TCA is event-driven and lives where the events occur. Since v3.103.0 (unified executor), there is no standalone `src/analytics/tca.py`; slippage data is captured inline and aggregated on demand.
 
-**Transaction Cost Analysis** measures execution quality by comparing signal prices to actual fill prices. Powers the `/slippage` Telegram command.
+| Location | What happens |
+|----------|-------------|
+| `src/core/types.py` — `Position.ib_execution` | Each `Position` carries an `ib_execution: dict[str, Any] \| None` field that stores fill data (price, order ID, status) captured at IB entry for paper-vs-IB comparison. |
+| `src/ib_live/ib_executor.py` (~line 614) | Updates `ib_execution` when an IB fill arrives and records exit fill price + reason on close. |
+| `src/paper_trading/entry_pipeline.py` (~line 1105) | Records the signal price at entry time so slippage (signal price vs actual fill) can be measured later. |
+| `src/telegram/commands_basic.py::cmd_slippage` | `/slippage` Telegram command — aggregates per-symbol slippage from closed trades' `ib_execution` data and reports to the user. This is the sole user-facing entry point for TCA. |
 
-### Key Functions
-
-#### calculate_slippage(trades)
-
-Calculates average arrival price slippage across trades:
-
-```python
-from src.analytics.tca import calculate_slippage
-avg_slip = calculate_slippage(trades)
-```
-
-#### slippage_by_symbol(trades)
-
-Groups slippage by symbol to identify which instruments have the worst execution quality.
-
-#### slippage_by_portfolio(trades)
-
-Groups slippage by portfolio to compare execution across strategies.
+Historical context: before v3.103.0 a standalone `src/analytics/tca.py` was planned; the unified executor inlined it instead.
 
 ---
 
@@ -245,12 +233,11 @@ async def cmd_metrics(update, context, bot):
 
 ### /slippage
 
-**Powered by**: `src/analytics/tca.py`
+**Powered by**: `src/telegram/commands_basic.py::cmd_slippage` (reads `Position.ib_execution` data from closed trades)
 
 **Shows**:
-- Average slippage per symbol
-- Slippage by portfolio
-- Implementation shortfall analysis
+- Average slippage per symbol (signal price vs IB fill price)
+- Per-portfolio execution quality summary
 
 ---
 
