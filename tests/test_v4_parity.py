@@ -814,16 +814,15 @@ class TestStateRoundTrip:
         assert loaded_pos.at_breakeven is True
         assert loaded_pos.trailing_stop == 152.0
 
-    @pytest.mark.xfail(
-        reason=(
-            "V4-DB gap: save_state writes snapshots+positions to DB but NOT closed trades. "
-            "Trades reach db.trades only via the close-trade pipeline (not yet wired). "
-            "Legacy JSON path continues to cover this assertion in test_state_manager.py."
-        ),
-        strict=True,
-    )
     def test_round_trip_trades_preserved(self, temp_state_dir, trading_config, trading_db):
-        """Trades survive save -> load cycle (V4-DB path: xfail until trade write is wired)."""
+        """Trades survive save -> load cycle.
+
+        Path: save_state writes the JSON shadow alongside the DB; load_state's
+        DB path falls back to the JSON shadow's ``trades_history`` when
+        ``DB.trades`` is empty (cutover migration gap — see fix in PR
+        #fix/load-state-trades-json-fallback). Round-trip works as long as
+        the JSON shadow is intact, which it is after every save_state cycle.
+        """
         state_file = Path(temp_state_dir) / "data" / "paper_trading_v4.json"
 
         trader = self._create_trader_with_mocks(trading_config, state_file, trading_db=trading_db)

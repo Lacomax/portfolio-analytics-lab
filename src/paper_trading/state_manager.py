@@ -242,6 +242,23 @@ class StateManager:
                     except (ValueError, TypeError) as e:
                         self._logger.warning(f"[{name}] Skipping trade {tr.symbol} from DB: {e}")
 
+                # JSON shadow fallback for trade history (Phase 2 migration bridge):
+                # cutover_v4db.py --apply migrates positions + cash + snapshot but NOT
+                # trades_history. Until per-trade DB writes land (future PR), the
+                # legacy JSON shadow is the source of truth for closed-trade history.
+                # Without this fallback, every restart loses all trade history (the
+                # 2026-04-28 incident: 363 trades wiped after the third restart).
+                if not portfolio.trades:
+                    json_trades = self._read_trades_from_json_for_portfolio(name)
+                    if json_trades:
+                        portfolio.trades = json_trades
+                        self._logger.info(
+                            "[%s] DB.trades empty; loaded %d trades from JSON "
+                            "shadow as fallback (cutover bridge)",
+                            name,
+                            len(json_trades),
+                        )
+
                 self._validate_portfolio_integrity(portfolio)
 
             self._logger.info("State loaded from V4-DB")
@@ -302,6 +319,57 @@ class StateManager:
             "ib_execution": p.ib_execution,
             "updated_at": p.updated_at,
         }
+
+    def _read_trades_from_json_for_portfolio(self, portfolio_name: str) -> list[Trade]:
+        """Read ``trades_history`` for a portfolio from the legacy JSON state file.
+
+        Used by ``_load_state_from_db`` as a fallback when the DB has zero
+        rows in the ``trades`` table for a portfolio (e.g., post-cutover where
+        ``cutover_v4db.py --apply`` migrated positions but not trades).
+
+        Returns an empty list if the file is missing, malformed, or the
+        portfolio key is absent. Per-trade parse errors are logged and the
+        trade is skipped — partial recovery is preferred over total loss.
+        """
+        if not self.state_file.exists():
+            return []
+        try:
+            with self.state_file.open(encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            self._logger.warning(
+                "[%s] Could not read JSON shadow for trade fallback: %s",
+                portfolio_name,
+                e,
+            )
+            return []
+
+        # Portfolio keys in the JSON shadow are lowercase
+        # (see Task 12 hotfix and ``_extract_portfolios``).
+        portfolios_dict = data.get("portfolios", data)
+        if not isinstance(portfolios_dict, dict):
+            return []
+        p_data = portfolios_dict.get(portfolio_name.lower(), {})
+        if not isinstance(p_data, dict):
+            return []
+
+        trade_dicts = p_data.get("trades_history", [])
+        if not isinstance(trade_dicts, list):
+            return []
+
+        trades: list[Trade] = []
+        for td in trade_dicts:
+            if not isinstance(td, dict):
+                continue
+            try:
+                trades.append(Trade.from_dict(td))
+            except (ValueError, TypeError, KeyError) as e:
+                self._logger.warning(
+                    "[%s] Skipping JSON trade during fallback: %s",
+                    portfolio_name,
+                    e,
+                )
+        return trades
 
     def _load_state_from_json(
         self,
