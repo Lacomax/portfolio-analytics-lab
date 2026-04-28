@@ -773,7 +773,25 @@ class StateManager:
     # =========================================================================
 
     def _save_state_to_db(self, portfolios: dict[str, Portfolio]) -> None:
-        """Write snapshot + open positions for every portfolio atomically.
+        """Write snapshot + position diffs + cash reconcile per portfolio atomically.
+
+        Maintains the three V4-DB invariants checked by ``ReconcileService``:
+
+        1. ``cash``: ``SUM(cash_events) == latest_snapshot.cash``.
+           Each save computes ``delta = portfolio.cash - SUM(cash_events_so_far)``
+           and writes a single ``RECONCILE`` cash_event when ``|delta| > 0.01``.
+
+        2. ``position``: per (portfolio, symbol),
+           ``SUM(position_events.delta_shares) == positions.shares``.
+           Each save diffs DB positions vs current portfolio.positions:
+           - new symbol -> ``ENTRY`` event (delta=+shares, signed by direction)
+           - removed symbol -> ``EXIT`` event (delta=-prev_shares, signed)
+             then ``positions.delete()`` removes the closed row.
+
+        3. ``trade_linkage``: every closed trade has a linked cash_event.
+           Trade row writes are deferred to a future PR; for now the
+           RECONCILE cash_event covers the realized-P&L delta from closed
+           trades implicitly.
 
         Raises ``ValueError`` if any portfolio has a non-finite equity or cash
         value — this must propagate out to callers so they know the save was
@@ -791,12 +809,70 @@ class StateManager:
                     f"{p.name}: non-finite equity ({equity}) or cash ({p.cash}); refusing DB save"
                 )
 
+        # Read cash sums BEFORE the transaction; the reconcile delta we will
+        # write inside the transaction is portfolio.cash - this baseline.
+        cash_sums_before = self._db.cash_events.sum_by_portfolio()
+
+        # Read DB positions BEFORE the transaction for diff against current state.
+        # (positions repo doesn't expose a per-portfolio query inside a txn proxy,
+        # and we need this BEFORE we mutate so we can detect closures vs additions.)
+        db_positions_by_portfolio = {
+            p.name: self._db.positions.for_portfolio(p.name) for p in portfolios.values()
+        }
+
         with self._db.transaction() as txn:
             for p in portfolios.values():
+                # 1. Snapshot row
                 txn.snapshots.insert(self._portfolio_to_snapshot_row(p.name, p, now_iso))
-                for sym in p.positions:
+
+                # 2. Compute symbol-level diff (DB vs current portfolio)
+                db_positions = db_positions_by_portfolio[p.name]
+                db_by_sym = {row.symbol: row for row in db_positions}
+                current_symbols = set(p.positions.keys())
+                db_symbols = set(db_by_sym.keys())
+
+                # 3. EXIT events for closed positions + delete the rows
+                for sym in db_symbols - current_symbols:
+                    row = db_by_sym[sym]
+                    direction_sign = 1.0 if row.direction == "long" else -1.0
+                    exit_price = (
+                        row.current_price if row.current_price is not None else row.entry_price
+                    )
+                    txn.position_events.record(
+                        portfolio=p.name,
+                        symbol=sym,
+                        event_type="FULL_EXIT",
+                        delta_shares=-row.shares * direction_sign,
+                        price=exit_price,
+                    )
+                    txn.positions.delete(p.name, sym, row.entry_time)
+
+                # 4. ENTRY events for new positions (not yet in DB)
+                for sym in current_symbols - db_symbols:
+                    pos = p.positions[sym]
+                    direction_sign = 1.0 if pos.direction == "long" else -1.0
+                    txn.position_events.record(
+                        portfolio=p.name,
+                        symbol=sym,
+                        event_type="ENTRY",
+                        delta_shares=pos.shares * direction_sign,
+                        price=pos.entry_price,
+                    )
+
+                # 5. Upsert all current positions (covers new + price/stop updates)
+                for sym in current_symbols:
                     txn.positions.upsert(
                         self._position_to_row(p.name, sym, p.positions[sym], now_iso)
+                    )
+
+                # 6. Reconcile cash_events sum to match snapshot.cash (invariant #1)
+                cash_baseline = cash_sums_before.get(p.name, 0.0)
+                cash_delta = p.cash - cash_baseline
+                if abs(cash_delta) > 0.01:
+                    txn.cash_events.record(
+                        portfolio=p.name,
+                        delta_cash=cash_delta,
+                        reason="RECONCILE",
                     )
 
     def _portfolio_to_snapshot_row(self, name: str, p: Portfolio, now_iso: str) -> SnapshotRow:

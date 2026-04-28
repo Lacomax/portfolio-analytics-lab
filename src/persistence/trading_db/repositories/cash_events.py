@@ -26,6 +26,7 @@ _VALID_REASONS: Final[frozenset[str]] = frozenset(
         "FEE",  # commission / overnight financing
         "RESET",  # portfolio reset (administrative)
         "MANUAL",  # operator-initiated adjustment
+        "RECONCILE",  # save_state delta keeping snapshot.cash == sum(cash_events)
     }
 )
 
