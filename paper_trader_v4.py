@@ -254,6 +254,26 @@ def _connect_ib_with_backoff(
     return None, attempt, elapsed
 
 
+def _open_trading_db() -> Any:
+    """Open ``data/trading.db`` for the production paper_trader_v4 daemon.
+
+    Returns ``None`` when the file does not yet exist (pre-cutover
+    environments) so PaperTraderV4 falls back to the legacy JSON path.
+
+    This is the wiring point that connects v3.135.0's V4-DB integration
+    (StateManager.load_state / save_state DB branch + reconcile invariants)
+    to the production daemon. Without this, ``PaperTraderV4()`` defaults
+    ``trading_db=None`` and the entire DB integration sits dormant — the
+    cause of the "DB zombie post-cutover" pattern observed 2026-04-27/28.
+    """
+    from src.persistence.trading_db import TradingDB
+
+    db_path = Path("data/trading.db")
+    if not db_path.exists():
+        return None
+    return TradingDB(path=db_path)
+
+
 # =============================================================================
 # PAPER TRADER V4 CLASS (Thin Orchestrator)
 # =============================================================================
@@ -1776,7 +1796,7 @@ def main():
 
     # Status mode
     if args.status:
-        trader = PaperTraderV4(initial_capital=args.capital)
+        trader = PaperTraderV4(initial_capital=args.capital, trading_db=_open_trading_db())
         trader.print_status()
         return
 
@@ -1803,7 +1823,7 @@ def main():
 
     # Create and run trader
     try:
-        trader = PaperTraderV4(initial_capital=args.capital)
+        trader = PaperTraderV4(initial_capital=args.capital, trading_db=_open_trading_db())
         # Uses _cfg for default scan interval
         interval = args.interval or _cfg.timing.scan_interval_seconds
         trader.run(interval=interval)
