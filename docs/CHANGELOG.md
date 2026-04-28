@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.135.1 — V4-DB stabilization day (5 latent bugs + 3 recoveries) — 2026-04-28
+
+After the V4-DB cutover ran on 2026-04-27 (drift=0), a cascade of five latent bugs surfaced during the
+first full production cycle with the DB integration active. All five were fixed across five PRs. Two
+data-loss incidents were recovered from auto-backups. Phase 3a T+7 clock reset to 2026-04-28.
+
+**PRs merged:**
+- **PR #39** (`9259f0d`) — `fix(paper_trader): IB connect retries with exponential backoff (10 min budget)`. Cold-start race: TWS API takes 2–5 min to initialize; old 5-retry budget (~2 min) was insufficient. New `_connect_ib_with_backoff()`: 5s→10s→20s→40s→60s cap, total 10-min budget. 6 tests.
+- **PR #41** (`7c7d93c`) — `fix(state_manager): coerce nullable PositionRow fields in _position_row_to_dict`. `Position.from_dict` bypasses dataclass defaults when keys are present-and-None. Coerce all `float | None` fields (margin_cost, current_price, signal_score, atr, mae, mfe, highest_price, lowest_price) to safe defaults. 3 tests.
+- **PR #42** (`c1c902d`) — `fix(paper_trader): wire TradingDB into main() — DB integration was dormant`. `main()` never passed `trading_db=` to `PaperTraderV4`; `self._db = None` silently bypassed all DB writes for ~20 hours post-cutover. New `_open_trading_db()` helper; both `main()` paths updated. 3 tests.
+- **PR #43** (`b9ce1c3`) — `fix(state_manager): _save_state_to_db preserves V4-DB invariants`. Only `snapshots` rows were written; `cash_events` and `position_events` were never written, breaking `ReconcileService` invariants (drift −$2,267.40 on CARVER). Fix writes FULL_EXIT events, ENTRY events, and a RECONCILE cash_event in one atomic transaction. 5 tests.
+- **PR #44** (`c0d34fb`) — `fix(state_manager): JSON shadow fallback for trades_history when DB.trades empty`. `cutover_v4db.py --apply` does not migrate trades_history; DB-first load returned [] for every portfolio, which was written back to JSON → 363 trades wiped. Fix: fall back to JSON shadow when DB.trades is empty. Un-xfailed `test_round_trip_trades_preserved`. 4 tests.
+
+**New bug prevention entries:** #198 (IB cold-start race), #199 (PositionRow nullable fields), #200 (main() wiring gap), #201 (event-source aggregate-only write), #202 (cutover migration gap + JSON shadow wipe).
+
+**Operational recoveries:**
+1. **ZC delivery warning (~17:00)**: TWS modal blocked API on ZC-FUT first notice day. Operator dismissed modal; ZC paper positions closed manually via `/close ZC-FUT` and `/close ZC IB`. CARVER netted ~$897 from two ZC cycles. Bug #4 (auto-roll wiring broken for ZC) documented as deferred.
+2. **JSON positions wipe (~18:03)**: PR #42 first restart loaded cutover bootstrap (4 positions) and wrote it back as JSON shadow → 442KB → 8.8KB. Recovered from `paper_trading_v4.20260428_160331.backup`.
+3. **JSON trades wipe (~19:21)**: Third restart loaded DB.trades=[] and wrote empty list back to JSON shadow → 363 trades wiped. Recovered from `paper_trading_v4.20260428_171725.backup`.
+
+**Final state (end-of-day):** drift=0 across cash + positions + trade-linkage (all 5 portfolios), 364 trades, 7 IB live positions, daemons running (paper_trader_v4 PID 36904, telegram, dashboard).
+
+**Phase 3a:** T+7 clock reset to 2026-04-28; next checkpoint ~2026-05-05.
+
+**Incident post-mortem:** `docs/incidents/2026-04-28-v4-db-stabilization-day.md`.
+
+---
+
 ## v3.135.0 — V4-DB Phase 2 (cutover infra + daemon wiring) — 2026-04-24
 
 Completes the V4-DB migration started in v3.134.0 (Phase 1). Paper trader v4,

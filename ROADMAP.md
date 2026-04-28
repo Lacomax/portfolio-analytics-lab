@@ -1,15 +1,15 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-04-24
+**Last Updated:** 2026-04-28
 
 ---
 
-## Current State (v3.135.0)
+## Current State (v3.135.1)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.135.0 |
-| **Tests** | 3,792+ passing / ~130s parallel full suite (7 slow-deselected). ~130 new tests in v3.135.0. |
+| **Version** | v3.135.1 |
+| **Tests** | 3,813+ passing / ~130s parallel full suite (7 slow-deselected). ~21 new tests in v3.135.1 (stabilization bugs #198–#202). |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75% — recalibrated from 80% in v3.133.2; single source = `pyproject.toml`) |
@@ -28,7 +28,7 @@ The project began with a 7-area brainstorming list. Here's how far each area has
 
 | Area | Progress | Notes |
 |------|----------|-------|
-| Local Database | 99% | Parquet TTL cache (primary), dead SQLite removed (v3.64). `data/trading.db` DB-authoritative (v3.135.0 cutover 2026-04-27). Phase 3a legacy JSON removal gated on stabilization. |
+| Local Database | 99% | Parquet TTL cache (primary), dead SQLite removed (v3.64). `data/trading.db` DB-authoritative (v3.135.0 cutover 2026-04-27). 5 latent bugs fixed in v3.135.1 (2026-04-28). Phase 3a T+7 clock reset to 2026-04-28; next checkpoint ~2026-05-05. |
 | Backtesting | 90% | CPCV 5-fold + NSGA-II (20 params, Spearman+hit rate, vectorized, GPU) + TCA + ~750x optimizer speedup. Missing: signal degradation curves |
 | Reddit Research | N/A | Research activity, removed from roadmap |
 | IB TWS Integration | 99% | Unified Executor (v3.103.0): paper_trader_v4 is sole decision engine with per-portfolio `executor: both` routing. `ib_live_v4.py` archived (v3.108.0). IB display parity (v3.115.0): multiplier, cash, entry price, /daily+/metrics IB column, TCA slippage tracking. Native IB trailing wired via `ib_executor.use_native_trailing`; other helpers (adaptive algo, real commissions, PnL streaming, IB Scanner, conditional orders) remain in `src/ibkr/` but are not currently wired through the unified executor config (v3.131.0 cleanup). Missing: concurrent multi-portfolio execution |
