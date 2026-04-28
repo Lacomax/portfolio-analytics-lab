@@ -232,7 +232,7 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (~3,940 tests, ~50s, skips @pytest.mark.slow)
+# Dev loop (~3,960 tests, ~50s, skips @pytest.mark.slow)
 pytest
 
 # Full suite including slow tests
@@ -268,7 +268,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 197 recurring bug patterns (incl. #194 silent cash clip — structurally fixed v3.135.0, #195 DB adapter gross P&L contract, #196 VaR/CVaR monotonicity at quantile boundary, #197 `_SignalAdapter` silent TypeError on real scanner dicts) |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 202 recurring bug patterns (incl. #198 IB cold-start race — 5-retry budget exhausted before TWS API ready; #202 cutover migration gap — DB-first load of empty trades_history wipes JSON shadow; auto-backup prevented data loss) |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -292,6 +292,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.135.1** (2026-04-28): V4-DB stabilization day — 5 latent bugs fixed (PRs #39/#41/#42/#43/#44) after cutover activated the DB path in production. Bugs: IB cold-start race (#198), PositionRow nullable coercion (#199), main() DB wiring gap (#200), event-source aggregate-only write (#201), JSON shadow trades wipe from cutover migration gap (#202). 2 data-loss incidents recovered from auto-backup. Phase 3a T+7 reset to 2026-04-28. ~21 new tests.
 - **v3.135.0** (2026-04-24): V4-DB Phase 2 — paper_trader_v4, Telegram, dashboard, CLI now read/write `data/trading.db`. Cutover script (`scripts/cutover_v4db.py`) + hot backup (`scripts/backup_trading_db.py`) + daily watchdog hook at 02:00. Bug #194 structurally fixed (`_validate_portfolio_integrity` raises `ValueError` instead of silently clipping cash). Telegram `_db_helpers.py` extracted (PR #36). ~130 new tests.
 - **v3.134.0** (2026-04-23): V4-DB Phase 1 — `src/persistence/trading_db/` subpackage landed (8 repos + TradingDB facade + ReconcileService + Hypothesis property tests). No daemon wiring yet.
 - **v3.133.2** (2026-04-22): Coverage sprint Fase 3 CLOSED (+110 tests). CI gate recalibrated 80 → 75. Coverage landed at **75.12%**. Bug #194 diagnostic added (true fix landed in v3.135.0).

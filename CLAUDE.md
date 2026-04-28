@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **197 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **202 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -272,10 +272,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-22**: v3.133.2 — Coverage sprint Fase 3 closed (COV-3 DONE): +110 tests across `telegram/commands_market.py`, `paper_trading/scanner.py`, `telegram/commands_analytics.py`, `trading_calendar.py`. CI gate recalibrated 80 → 75. Coverage landed at **75.12%** (CI run 24762520697). Bug #194 diagnostic: silent cash clip in `_validate_portfolio_integrity` drains equity; true fix deferred.
 **2026-04-23**: v3.134.0 — V4-DB Phase 1: `src/persistence/trading_db/` subpackage (8 repos + TradingDB facade + ReconcileService + migration runner). 99 new tests. No daemon wiring yet.
 **2026-04-24**: v3.135.0 — V4-DB Phase 2: paper_trader_v4, Telegram, dashboard, CLI now use `data/trading.db` (DB-authoritative). `scripts/cutover_v4db.py` + `scripts/backup_trading_db.py` + watchdog daily backup hook. Bug #194 structurally fixed (`_validate_portfolio_integrity` raises `ValueError` instead of silently clipping cash). `src/telegram/_db_helpers.py` extracted. ~130 new tests. DB cutover ran 2026-04-27 (drift=0 across 5 portfolios).
-**Bug prevention**: #197 (`_SignalAdapter` silent TypeError — `except Exception: pass` swallowed field-rename mismatch, leaving DB signals empty post-cutover; fix: explicit mapping + `logger.warning`). #196 (VaR/CVaR monotonicity — `abs(x)` at quantile boundary violates `VaR(c_hi)>=VaR(c_lo)`; fix: `max(0.0, -x)`; found by Hypothesis). #195 (DB adapter gross P&L contract — `_trade_row_to_dict` must preserve `Trade.pnl == pnl_gross`; net regression caught in v3.135.0 review).
+**2026-04-28**: v3.135.1 — V4-DB stabilization day: 5 latent bugs fixed (PRs #39/#41/#42/#43/#44) after cutover activated the DB path and exposed a cascade. Two data-loss incidents recovered from auto-backup. Phase 3a T+7 clock reset to 2026-04-28. ~21 new tests.
+**Bug prevention**: #202 (cutover migration gap + DB-first load writes empty trade list back to JSON shadow, wiping 363 trades — fix: JSON fallback when DB.trades empty; auto-backup saved recovery). #198 (IB cold-start race — 5-retry budget exhausted before TWS API ready; fix: exponential backoff 10-min budget). #197 (`_SignalAdapter` silent TypeError on real scanner dicts). #196 (VaR/CVaR monotonicity at quantile boundary).
 
 ---
 
