@@ -477,7 +477,14 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="cbot_grain",
         expiry_rule="biz_day_before_15th",
-        roll_days=15,
+        # roll_days=25 (NOT 15): cbot grains are physical-deliverable, so IB
+        # liquidates positions ~5-7 days BEFORE first notice day (last biz day
+        # of the month prior to delivery), not before expiry. Example: May
+        # 2026 contract, expiry=2026-05-14, first_notice=~2026-04-30. With
+        # roll_days=15 the roll_date=2026-04-29 — TWS already warned by
+        # 2026-04-28. Bumping to 25 rolls ~10 days before first notice.
+        # See docs/incidents/2026-04-28-v4-db-stabilization-day.md (bug #4).
+        roll_days=25,
         asset_subclass="commodity",
     ),
     "ZS-FUT": FuturesContractSpec(
@@ -491,7 +498,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="cbot_soybean",
         expiry_rule="biz_day_before_15th",
-        roll_days=15,
+        roll_days=25,  # physical delivery — see ZC-FUT comment above
         asset_subclass="commodity",
     ),
     "ZW-FUT": FuturesContractSpec(
@@ -505,7 +512,7 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         commission_per_side=1.50,
         cycle="cbot_grain",
         expiry_rule="biz_day_before_15th",
-        roll_days=15,
+        roll_days=25,  # physical delivery — see ZC-FUT comment above
         asset_subclass="commodity",
     ),
     "SB-FUT": FuturesContractSpec(
