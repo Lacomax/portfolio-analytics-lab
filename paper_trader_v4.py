@@ -1183,35 +1183,18 @@ class PaperTraderV4:
         try:
             self._logger.info("--- Cycle %s ---", self.scan_count)
 
-            # IB nightly disconnect: proactively disconnect API during TWS
-            # server reset window to prevent "Unrecognized Username" auth loop.
-            # TWS disconnects ~04:30-06:30 CET; API connection during re-login
-            # interferes with TWS authentication (IBC issue #251).
-            # Bug #66: TWS reset can extend to ~07:20. Use 04:00-06:59 hard window
-            # plus 1100-cooldown (5min) to avoid reconnecting during instability.
+            # IB nightly pause DISABLED 2026-04-29 (operator request).
+            #
+            # Original purpose: proactively disconnect the API during TWS's
+            # nightly server-reset window (04:00-06:59 CET) to avoid the
+            # "Unrecognized Username" auth loop and Bug #66 1100 cycling.
+            # Kept disabled because the IB connect backoff added in PR #39
+            # (10-min exponential schedule) plus the reconnect cooldown in
+            # IBKRConnector (5-min after Error 1100) handle the reset window
+            # gracefully without proactive disconnects. Operator can flip
+            # ``in_reset_window`` to True via the original 04-07 CET check
+            # if the auth loop pattern resurfaces.
             in_reset_window = False
-            if self._ib_executor is not None:
-                from zoneinfo import ZoneInfo
-
-                local_hour = datetime.now(tz=ZoneInfo("Europe/Berlin")).hour
-                in_reset_window = 4 <= local_hour < 7  # 04:00-06:59 CET
-                if in_reset_window:
-                    if self._ib_executor.is_connected:
-                        self._logger.info("IB nightly reset window (04-07 CET) — disconnecting API")
-                        try:
-                            self._ib_executor._connector.disconnect()
-                        except Exception:
-                            self._logger.debug("IB disconnect error", exc_info=True)
-                        if not getattr(self, "_nightly_disconnect_notified", False):
-                            self.telegram.send(
-                                "<b>IB NIGHTLY PAUSE</b>\n\n"
-                                "API disconnected for TWS server reset window (04-07 CET).\n"
-                                "Will reconnect automatically after 07:00."
-                            )
-                            self._nightly_disconnect_notified = True
-                # Outside reset window — clear notification flag
-                elif getattr(self, "_nightly_disconnect_notified", False):
-                    self._nightly_disconnect_notified = False
 
             # IB auto-reconnect check (once per cycle, skip during reset window)
             # Bug #66: ensure_connected() has built-in 1100 cooldown (5 min) to
