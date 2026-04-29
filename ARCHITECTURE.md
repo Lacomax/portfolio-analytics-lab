@@ -333,7 +333,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 3,920+ tests passing, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
+4. **Testability**: 3,988 tests passing (3,981 dev-loop, 7 slow-deselected), strict type checking (ruff 28 rules, mypy --strict, pyright strict)
 
 ---
 

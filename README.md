@@ -21,7 +21,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **SQLite Trade Database** - `data/trading.db` authoritative since v3.135.0 (DB cutover 2026-04-27); legacy JSON dual-write shadow preserved for Phase 3 removal
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%; single source = `pyproject.toml`)
-- **3,792+ Tests** - 100% pass rate (+ 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
+- **3,988 Tests** - 100% pass rate (+ 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -232,17 +232,17 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (~3,960 tests, ~50s, skips @pytest.mark.slow)
+# Dev loop (~3,981 tests, ~50s, skips @pytest.mark.slow)
 pytest
 
-# Full suite including slow tests
+# Full suite including slow tests (3,988 total)
 pytest -m ""
 
 # Parallel execution
 pytest -m "" -n auto
 
-# With coverage (80% minimum enforced)
-pytest --cov=src --cov-report=html --cov-fail-under=80
+# With coverage (75% gate enforced — single source of truth: pyproject.toml [tool.coverage.report])
+pytest --cov=src --cov-report=html
 
 # Linting (28 rule groups)
 ruff check .

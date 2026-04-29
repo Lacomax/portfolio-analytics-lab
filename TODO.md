@@ -6,7 +6,7 @@
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.135.0, ~3,940 tests, 424 symbols, IB Live operational, V4-DB cutover complete). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.135.2, 3,988 tests, 424 symbols, IB Live operational, V4-DB cutover complete). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
