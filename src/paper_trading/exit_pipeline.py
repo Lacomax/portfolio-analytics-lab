@@ -356,12 +356,14 @@ class ExitPipeline:
             self.config.commissions,
             self.config.leveraged_etfs,
         )
-        # Add real IB exit commission to portfolio totals (if captured)
-        ib_exit_comm = (
-            position.ib_execution.get("exit_commission", 0) if position.ib_execution else 0
-        )
-        if ib_exit_comm and ib_exit_comm > 0:
-            portfolio.total_commissions += ib_exit_comm
+        # NOTE: do NOT add ``ib_execution.exit_commission`` to
+        # ``portfolio.total_commissions`` here — line ~432 below already adds
+        # the paper-estimated ``commission`` for the same exit, and a second
+        # increment would double-count the fee in the accumulator. The real IB
+        # exit commission stays on ``ib_execution.exit_commission`` for TCA /
+        # ``/slippage`` analysis. See incident 2026-04-29: pre-fix CARVER
+        # ``total_commissions`` was inflated by ~$250 over ~56 IB exits, which
+        # propagated into ``/status``'s back-computed ``Realized``.
 
         # P&L (multiplier-aware for futures/forex)
         if position.direction == "long":

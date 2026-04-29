@@ -243,6 +243,67 @@ class TestExitPosition:
         assert trade.exit_commission > 0
         assert portfolio.total_commissions > 0
 
+    def test_total_commissions_no_double_count_on_ib_exit(self):
+        """``total_commissions`` must increment by the paper estimate ONLY,
+        never by ``ib_execution.exit_commission`` as well.
+
+        Background: ``exit_pipeline.exit_position`` was adding the real IB
+        exit commission to ``total_commissions`` via ``ib_exit_comm`` AND the
+        paper estimated commission via the unconditional ``+= commission``
+        line. For every CARVER trade that exited via IB, the exit fee was
+        counted twice in the accumulator. The result inflated /status'
+        ``Realized`` (back-computed from ``equity + total_fees - unrealized``)
+        by the sum of historical ``ib_execution.exit_commission`` values
+        (~$250 over 56 IB-exited CARVER trades on 2026-04-29).
+
+        Real IB exit commissions are still preserved on
+        ``ib_execution.exit_commission`` for TCA. This test pins the
+        accumulator: paper estimates ONLY.
+        """
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(symbol="AAPL", shares=10, entry_commission=1.50)
+        # Simulate that the entry already happened with IB executor:
+        # ib_execution dict carries the real IB entry fill data.
+        pos.ib_execution = {
+            "status": "OPEN",
+            "fill_price": 150.10,
+            "entry_paper_price": 150.0,
+            "fill_shares": 10,
+            "commission": 0.85,
+            "current_stop": 145.0,
+        }
+        # Pre-populate a real IB exit commission on the position so the
+        # exit path picks it up via ``ib_execution.get("exit_commission")``.
+        pos.ib_execution["exit_commission"] = 0.92
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        # Snapshot pre-exit total_commissions (only entry + open-position
+        # entry comm has accumulated so far).
+        commissions_before = portfolio.total_commissions
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
+
+        trade = portfolio.trades[0]
+        paper_exit_estimate = trade.exit_commission
+        assert paper_exit_estimate > 0, "paper exit commission must be positive"
+
+        # The accumulator must increase by paper_exit_estimate ONLY,
+        # not by paper_exit_estimate + ib_real_exit_commission.
+        actual_delta = portfolio.total_commissions - commissions_before
+        assert actual_delta == pytest.approx(paper_exit_estimate, abs=0.01), (
+            f"total_commissions delta should equal paper estimate only "
+            f"({paper_exit_estimate:.4f}), got {actual_delta:.4f}. "
+            f"If delta ≈ paper + IB ({paper_exit_estimate + 0.92:.4f}), the "
+            f"double-count bug regressed."
+        )
+
+        # The real IB exit commission is still preserved on the trade record's
+        # ib_execution dict for TCA / /slippage analytics.
+        assert trade.ib_execution is not None
+        assert trade.ib_execution.get("exit_commission") == pytest.approx(0.92)
+
     def test_exit_nonexistent_symbol_returns_false(self):
         """Exiting a symbol not in the portfolio returns False."""
         portfolio = _make_portfolio("SMART")
