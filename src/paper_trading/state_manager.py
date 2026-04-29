@@ -899,10 +899,15 @@ class StateManager:
                 current_symbols = set(p.positions.keys())
                 db_symbols = set(db_by_sym.keys())
 
-                # 3. EXIT events for closed positions + delete the rows
+                # 3. FULL_EXIT events for closed positions + delete the rows.
+                #
+                # ``positions.shares`` is stored as a POSITIVE absolute value
+                # (direction is a separate column).  ``check_position_invariant``
+                # compares ``SUM(events.delta_shares)`` to ``SUM(positions.shares)``
+                # raw, so events MUST use the same sign convention: positive
+                # for entries, negative for exits, regardless of long/short.
                 for sym in db_symbols - current_symbols:
                     row = db_by_sym[sym]
-                    direction_sign = 1.0 if row.direction == "long" else -1.0
                     exit_price = (
                         row.current_price if row.current_price is not None else row.entry_price
                     )
@@ -910,22 +915,53 @@ class StateManager:
                         portfolio=p.name,
                         symbol=sym,
                         event_type="FULL_EXIT",
-                        delta_shares=-row.shares * direction_sign,
+                        delta_shares=-row.shares,
                         price=exit_price,
                     )
                     txn.positions.delete(p.name, sym, row.entry_time)
 
-                # 4. ENTRY events for new positions (not yet in DB)
+                # 4. ENTRY events for new positions (not yet in DB).
                 for sym in current_symbols - db_symbols:
                     pos = p.positions[sym]
-                    direction_sign = 1.0 if pos.direction == "long" else -1.0
                     txn.position_events.record(
                         portfolio=p.name,
                         symbol=sym,
                         event_type="ENTRY",
-                        delta_shares=pos.shares * direction_sign,
+                        delta_shares=pos.shares,
                         price=pos.entry_price,
                     )
+
+                # 4b. PARTIAL_EXIT / pyramiding events for share-count changes
+                # within an existing position.  Bug #7 (2026-04-28): without
+                # this, a partial exit reduced shares silently and the
+                # eventual FULL_EXIT only zero'd the *remaining* shares,
+                # leaving SUM(events) > 0 and breaking position_invariant.
+                # Example: ENTRY +433, partial to 217 (silent), FULL_EXIT
+                # -217 -> net +216 -> daemon crashed at startup reconcile.
+                for sym in current_symbols & db_symbols:
+                    pos = p.positions[sym]
+                    db_row = db_by_sym[sym]
+                    if abs(pos.shares - db_row.shares) < 0.0001:
+                        continue  # no share-count change
+                    delta = pos.shares - db_row.shares
+                    if delta < 0:
+                        # Partial exit: shares decreased
+                        txn.position_events.record(
+                            portfolio=p.name,
+                            symbol=sym,
+                            event_type="PARTIAL_EXIT",
+                            delta_shares=delta,
+                            price=pos.current_price or pos.entry_price,
+                        )
+                    else:
+                        # Pyramiding: additional shares (treat as ENTRY event)
+                        txn.position_events.record(
+                            portfolio=p.name,
+                            symbol=sym,
+                            event_type="ENTRY",
+                            delta_shares=delta,
+                            price=pos.entry_price,
+                        )
 
                 # 5. Upsert all current positions (covers new + price/stop updates)
                 for sym in current_symbols:
