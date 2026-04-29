@@ -84,7 +84,7 @@ from src.utils.notification_queue import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     import pandas as pd
 
@@ -93,6 +93,30 @@ if TYPE_CHECKING:
     from src.paper_trading.state_manager import StateManager
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_entry_price(signal: Mapping[str, Any]) -> float | None:
+    """Resolve the live ``entry_price`` for a signal.
+
+    Prefers ``signal["price"]`` (the live tick fetched by the scanner via
+    ``get_current_price``) over ``signal["entry_price"]`` (the bar-close
+    snapshot from the scorer). The live tick is closer to what the order
+    will actually fill at, so using it as ``entry_price`` lets ``/slippage``
+    measure the scan-to-entry drift against ``signal_price``.
+
+    Falls back to the bar-close when the live tick is missing or zero (e.g.
+    market closed, unavailable data source).
+
+    Returns:
+        The resolved entry price, or ``None`` when both fields are absent
+        (legacy malformed dict) so the caller's existing None-guard still
+        rejects the entry.
+    """
+    live = signal.get("price")
+    if live is not None and live > 0:
+        return float(live)
+    bar_close = signal.get("entry_price")
+    return float(bar_close) if bar_close is not None else None
 
 
 class EntryPipeline:
@@ -732,7 +756,11 @@ class EntryPipeline:
     ) -> bool:
         """Enter a new position."""
         symbol = signal["symbol"]
-        entry_price = signal.get("entry_price")
+        # Prefer the live tick (signal["price"]) over the bar-close snapshot
+        # (signal["entry_price"]) so the Position records what we actually
+        # entered at, not what the bar showed when the signal fired. This is
+        # what /slippage diffs against signal_price.
+        entry_price = _resolve_entry_price(signal)
         shares = signal.get("shares")
 
         self.last_reject_reason = ""  # Reset for this attempt
