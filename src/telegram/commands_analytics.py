@@ -766,7 +766,9 @@ async def cmd_metrics(
             msg += fmt_pct(all_metrics[pf]["kelly"])
         msg += "\n"
 
-        msg += f"{'AvgR':<6}"
+        # Label flagged with (MAE) so users don't confuse this with a
+        # standard R-multiple. Formula = pnl_pct / max(mae_pct, 2%) — see legend.
+        msg += f"{'R(MAE)':<6}"
         for pf in pf_names:
             msg += fmt_r(all_metrics[pf]["avg_r"])
         msg += "\n"
@@ -827,9 +829,25 @@ async def cmd_metrics(
         msg += "</pre>\n"
 
         # Alpha decay alerts
+        # Distinguish three verdicts so the ✅ doesn't get used when the bot
+        # simply has too short a history to compare 30d vs 6m windows.
         degrading = [pf for pf in pf_names if all_metrics[pf]["is_degrading"]]
+        insufficient = [
+            pf for pf in pf_names if all_metrics[pf].get("alert") == "INSUFFICIENT_DATA"
+        ]
         if degrading:
             msg += f"\n\u26a0\ufe0f <b>Alpha Decay:</b> {', '.join(degrading)}\n"
+        elif len(insufficient) == len(pf_names):
+            msg += (
+                "\n\U0001f4ca <b>Alpha decay:</b> n/a "
+                "(window <30d, need \u226510 trades in 30d AND \u226530 in 6m)\n"
+            )
+        elif insufficient:
+            n_ok = len(pf_names) - len(insufficient)
+            msg += (
+                f"\n\u2705 No alpha decay detected "
+                f"({n_ok} OK, {len(insufficient)} insufficient data)\n"
+            )
         else:
             msg += "\n\u2705 No alpha decay detected\n"
 
@@ -874,7 +892,8 @@ async def cmd_metrics(
         # Legend (expanded)
         msg += "\n<code>MaxDD=Max Drawdown | Sort=Sortino</code>\n"
         msg += "<code>Payof=AvgWin/AvgLoss | Recov=PnL/DD</code>\n"
-        msg += "<code>Mxlos/Mxwin=Max consecutive streaks</code>"
+        msg += "<code>Mxlos/Mxwin=Max consecutive streaks</code>\n"
+        msg += "<code>R(MAE)=PnL%/max(MAE,2%) (MAE-based, not stop-based)</code>"
 
         await bot._safe_reply(update, bot._truncate_message(msg))
     except Exception as e:

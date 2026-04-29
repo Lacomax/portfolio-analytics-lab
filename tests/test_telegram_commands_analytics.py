@@ -244,6 +244,127 @@ async def test_cmd_metrics_alpha_decay(mock_update, mock_context, mock_bot):
 
 
 # ===========================================================================
+# /metrics — AvgR clarity (fix #1: rename label + legend formula)
+# ===========================================================================
+
+
+@pytest.mark.asyncio
+async def test_cmd_metrics_avgr_label_says_mae_based(mock_update, mock_context, mock_bot):
+    """The AvgR row label must signal that the formula is MAE-based, not stop-based.
+
+    The previous label ``AvgR`` was indistinguishable from a standard
+    R-multiple ``(exit-entry)/(entry-stop)``. The actual formula is
+    ``pnl_pct / max(mae_pct, 2.0)`` — risk denominator is MAE, not stop
+    distance. Make that explicit in both the column label and the legend.
+    """
+    from src.telegram.commands_analytics import cmd_metrics
+
+    mock_bot._get_cached_state = AsyncMock(return_value=SAMPLE_STATE)
+
+    mock_alpha = MagicMock()
+    mock_alpha.sharpe_30d = 0.5
+    mock_alpha.sharpe_6m = 0.4
+    mock_alpha.win_rate_30d = 60.0
+    mock_alpha.win_rate_6m = 55.0
+    mock_alpha.profit_factor_30d = 1.5
+    mock_alpha.profit_factor_6m = 1.3
+    mock_alpha.is_degrading = False
+    mock_alpha.alert_level = "none"
+
+    with patch("src.analytics.alpha_decay.detect_alpha_decay", return_value=mock_alpha):
+        await cmd_metrics(mock_update, mock_context, mock_bot)
+
+    reply_text = mock_bot._safe_reply.call_args[0][1]
+    # Row label is now MAE-aware
+    assert "R(MAE)" in reply_text
+    # Legend explains the formula so users don't confuse it with stop-based R
+    assert "R(MAE)=" in reply_text
+    assert "MAE" in reply_text
+
+
+# ===========================================================================
+# /metrics — alpha decay messaging (fix #2: distinguish OK from INSUFFICIENT_DATA)
+# ===========================================================================
+
+
+@pytest.mark.asyncio
+async def test_cmd_metrics_alpha_decay_all_insufficient(mock_update, mock_context, mock_bot):
+    """When every portfolio reports INSUFFICIENT_DATA the verdict must say so.
+
+    Previously ``is_degrading=False`` for INSUFFICIENT_DATA collapsed into the
+    same ✅ verdict as a healthy strategy with full history — misleading. The
+    new message names the cause (window <30d).
+    """
+    from src.telegram.commands_analytics import cmd_metrics
+
+    mock_bot._get_cached_state = AsyncMock(return_value=SAMPLE_STATE)
+
+    mock_alpha = MagicMock()
+    mock_alpha.sharpe_30d = 0.0
+    mock_alpha.sharpe_6m = 0.0
+    mock_alpha.win_rate_30d = 0.0
+    mock_alpha.win_rate_6m = 0.0
+    mock_alpha.profit_factor_30d = 0.0
+    mock_alpha.profit_factor_6m = 0.0
+    mock_alpha.is_degrading = False
+    mock_alpha.alert_level = "INSUFFICIENT_DATA"
+
+    with patch("src.analytics.alpha_decay.detect_alpha_decay", return_value=mock_alpha):
+        await cmd_metrics(mock_update, mock_context, mock_bot)
+
+    reply_text = mock_bot._safe_reply.call_args[0][1]
+    assert "n/a" in reply_text.lower() or "insufficient" in reply_text.lower()
+    assert "window <30d" in reply_text or "<30d" in reply_text
+    # Must NOT say "No alpha decay detected" alone — that was the misleading verdict.
+    assert "No alpha decay detected\n" not in reply_text
+
+
+@pytest.mark.asyncio
+async def test_cmd_metrics_alpha_decay_mixed_insufficient(mock_update, mock_context, mock_bot):
+    """When some portfolios are OK and some are INSUFFICIENT_DATA, show count."""
+    from src.telegram.commands_analytics import cmd_metrics
+
+    mock_bot._get_cached_state = AsyncMock(return_value=SAMPLE_STATE)
+
+    mock_alpha_ok = MagicMock()
+    mock_alpha_ok.sharpe_30d = 0.5
+    mock_alpha_ok.sharpe_6m = 0.4
+    mock_alpha_ok.win_rate_30d = 60.0
+    mock_alpha_ok.win_rate_6m = 55.0
+    mock_alpha_ok.profit_factor_30d = 1.5
+    mock_alpha_ok.profit_factor_6m = 1.3
+    mock_alpha_ok.is_degrading = False
+    mock_alpha_ok.alert_level = "OK"
+
+    mock_alpha_insuf = MagicMock()
+    mock_alpha_insuf.sharpe_30d = 0.0
+    mock_alpha_insuf.sharpe_6m = 0.0
+    mock_alpha_insuf.win_rate_30d = 0.0
+    mock_alpha_insuf.win_rate_6m = 0.0
+    mock_alpha_insuf.profit_factor_30d = 0.0
+    mock_alpha_insuf.profit_factor_6m = 0.0
+    mock_alpha_insuf.is_degrading = False
+    mock_alpha_insuf.alert_level = "INSUFFICIENT_DATA"
+
+    call_count = [0]
+
+    def alpha_side_effect(trades):
+        call_count[0] += 1
+        # First two portfolios OK, rest INSUFFICIENT_DATA
+        if call_count[0] <= 2:
+            return mock_alpha_ok
+        return mock_alpha_insuf
+
+    with patch("src.analytics.alpha_decay.detect_alpha_decay", side_effect=alpha_side_effect):
+        await cmd_metrics(mock_update, mock_context, mock_bot)
+
+    reply_text = mock_bot._safe_reply.call_args[0][1]
+    # Mention how many were OK and how many had insufficient data
+    assert "OK" in reply_text
+    assert "insufficient" in reply_text.lower()
+
+
+# ===========================================================================
 # /daily tests
 # ===========================================================================
 
