@@ -4176,7 +4176,7 @@
     "margin": 1000.0,
     "commission": 0.62,
     "expiry_cycle": "monthly",
-    "expiry_rule": "three_biz_before_25th_prior",
+    "expiry_rule": "mcl_expiry",
     "roll_days": 15,
     "asset_subclass": "commodity",
     "correlated_with": [

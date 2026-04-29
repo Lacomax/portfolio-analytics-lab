@@ -195,3 +195,79 @@ class TestValidateGrains:
         notify.assert_called_once()
         call_html = notify.call_args[0][0]
         assert "18 day(s)" in call_html
+
+
+# ---------------------------------------------------------------------------
+# validate_futures_expiry — contract_month parsing from localSymbol
+# ---------------------------------------------------------------------------
+
+
+class TestContractMonthFromLocalSymbol:
+    """For contracts that terminate in the prior month (NYMEX crude family),
+    ``lastTradeDateOrContractMonth`` is in the *prior* calendar month — using
+    its YYYYMM prefix as the contract month is wrong by one month. The
+    validator must prefer ``localSymbol`` (e.g. ``"MCLM6"`` = MCL June 2026).
+    """
+
+    def test_mcl_june_contract_no_alert(self) -> None:
+        """MCLM6 (June 2026) with IB LTD = 2026-05-18 must validate cleanly.
+
+        Production case from incident 2026-04-29: previously triggered a
+        27-day false-positive delta because ``contract_month`` was extracted
+        from the LTD month (May) rather than from ``localSymbol`` (June).
+        With the fix and the new ``mcl_expiry`` rule, delta should be ≤2 days.
+        """
+        contract = SimpleNamespace(
+            secType="FUT",
+            lastTradeDateOrContractMonth="20260518",
+            localSymbol="MCLM6",
+            tradingClass="MCL",
+        )
+        cache: dict[str, bool] = {}
+        notify = MagicMock()
+        validate_futures_expiry("MCL-FUT", contract, cache, notify_fn=notify)
+        notify.assert_not_called()
+
+    def test_cl_july_contract_no_alert(self) -> None:
+        """CLN6 (July 2026 CL): IB LTD = 2026-06-22 should validate cleanly
+        against ``three_biz_before_25th_prior`` for July, not for June."""
+        contract = SimpleNamespace(
+            secType="FUT",
+            lastTradeDateOrContractMonth="20260622",
+            localSymbol="CLN6",
+            tradingClass="CL",
+        )
+        cache: dict[str, bool] = {}
+        notify = MagicMock()
+        validate_futures_expiry("CL-FUT", contract, cache, notify_fn=notify)
+        notify.assert_not_called()
+
+    def test_missing_local_symbol_falls_back(self) -> None:
+        """If ``localSymbol`` is absent, the validator falls back to
+        ``ib_date_str[:6]``. For non-prior-month contracts (e.g. MES) this
+        produces the right answer, so the legacy behaviour is preserved."""
+        contract = SimpleNamespace(
+            secType="FUT",
+            lastTradeDateOrContractMonth="20260619",
+            localSymbol="",  # absent
+            tradingClass="MES",
+        )
+        cache: dict[str, bool] = {}
+        notify = MagicMock()
+        validate_futures_expiry("MES-FUT", contract, cache, notify_fn=notify)
+        notify.assert_not_called()
+
+    def test_year_rollover_in_local_symbol(self) -> None:
+        """MCLF7 (January 2027): IB returns LTD = 2026-12-21 (in 2026).
+        The contract year (2027) must come from ``localSymbol`` even when the
+        LTD year is one less."""
+        contract = SimpleNamespace(
+            secType="FUT",
+            lastTradeDateOrContractMonth="20261221",
+            localSymbol="MCLF7",
+            tradingClass="MCL",
+        )
+        cache: dict[str, bool] = {}
+        notify = MagicMock()
+        validate_futures_expiry("MCL-FUT", contract, cache, notify_fn=notify)
+        notify.assert_not_called()

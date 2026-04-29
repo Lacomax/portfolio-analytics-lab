@@ -176,7 +176,11 @@ FUTURES_REGISTRY: dict[str, FuturesContractSpec] = {
         margin_per_contract=1000.0,
         commission_per_side=0.62,
         cycle="monthly",
-        expiry_rule="three_biz_before_25th_prior",  # NYMEX crude: 3 biz before 25th of prior month
+        # MCL terminates 1 biz day BEFORE the corresponding-month CL contract
+        # (CME spec). Using the CL rule directly was off by ~1 month for the
+        # contract-month label IB returns. See incident 2026-04-29 (MCLM6 LTD
+        # 2026-05-18 vs our calc 2026-04-21, delta=27d).
+        expiry_rule="mcl_expiry",
         roll_days=15,
         asset_subclass="commodity",
     ),
