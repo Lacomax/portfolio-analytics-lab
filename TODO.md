@@ -1,6 +1,6 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-04-24 — v3.135.0
+**Updated**: 2026-04-29 — v3.135.2
 
 ---
 
@@ -42,7 +42,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 |----|--------|-------------|--------|------------|
 | ~~V4-DB~~ | ~~**SQLite Trade Database**~~ | **DONE** (v3.134.0 Phase 1 + v3.135.0 Phase 2 + v3.135.1 stabilization). `data/trading.db` authoritative since cutover 2026-04-27 (drift=0). 5 latent bugs fixed 2026-04-28 (PRs #39/#41/#42/#43/#44). Legacy JSON dual-write shadow pending removal in Phase 3a (gated on 7-day stabilization + operator confirm). | — | — |
 | V4-DB-P3A | **V4-DB Phase 3a** | Remove legacy JSON shadow writes in `state_manager.py`, archive JSON files to `archive/data_v4_pre_db/`, retrofit signals save-path enrichment, extend `cutover_v4db.py --apply` to migrate trades_history (required before JSON fallback can be removed). Gated: T+7 stable from **2026-04-28** (next checkpoint ~2026-05-05) + operator confirm. Spec: `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`. | 1-2 days | V4-DB cutover stable |
-| Bug #4 | **Auto-roll futures wiring restoration** | `src/core/futures_roll.py` auto-roll logic exists but is not wired to trigger for ZC-FUT (or any futures) in the live paper trader. ZC delivery warning on 2026-04-28 was handled manually; auto-roll should have prevented it. Registry has `cycle=cbot_grain` for ZC. Investigate wiring gap in `paper_trader_v4.py` scan cycle. | 1 day | — |
+| ~~Bug #4~~ | ~~**Auto-roll futures wiring restoration**~~ | **DONE** (v3.135.2, PR #46): `roll_days` 15→25 for cbot_grain (ZC/ZW) and cbot_soybean (ZS). Physical-deliverable contracts liquidated by IB ~5-7 days before first notice day; 15-day buffer was too short. New `roll_date` for ZC May 2026 = 2026-04-19 (was 2026-04-29, after TWS warning). Bug #203 captures the pattern. | — | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
 | V4-MULTI | **Multi-Portfolio IB Live** | **Phase 1 DONE** (v3.103.0): Unified executor, `ib_live_v4.py` archived (v3.108.0), IB display parity (v3.115.0). Phase 2 remaining: concurrent IB execution across 2-3 portfolios with shared connection + cross-portfolio position tracking (requires V4-DB). | 1-2 days | V4-DB |
 | ~~V4-CICD~~ | ~~**CI/CD Pipeline**~~ | **DONE** (v3.78.0 + v3.79.0): GitHub Actions 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%). Pre-commit 12 hooks. Ruff 28 rule groups. | — | — |
@@ -90,6 +90,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| Bug #4 | v3.135.2: cbot_grain auto-roll fix (PR #46) — `roll_days` 15→25 for ZC-FUT/ZW-FUT/ZS-FUT to cover IB's first-notice-day liquidation window. IB nightly pause (04-07 CET API disconnect) DISABLED in `paper_trader_v4.py` (operator request) — connector-side cooldowns handle TWS reset window. 6 new tests. New Bug pattern #203. | v3.135.2 |
 | — | v3.135.1: V4-DB stabilization day — 5 latent bugs fixed (PRs #39/#41/#42/#43/#44): IB cold-start backoff, PositionRow nullable coercion, main() DB wiring gap, event-source aggregate-only write, JSON shadow trades wipe from cutover gap. 3 operational recoveries (2 from auto-backup). Phase 3a T+7 reset to 2026-04-28. ~21 new tests. | v3.135.1 |
 | — | v3.135.0: V4-DB Phase 2 — `data/trading.db` wired into paper_trader_v4, Telegram, dashboard, CLI. `scripts/cutover_v4db.py` + `scripts/backup_trading_db.py` + watchdog daily backup hook at ≥02:00. Bug #194 structurally fixed (raises `ValueError` instead of silent clip). `src/telegram/_db_helpers.py` extracted (PR #36). VaR monotonicity fix (PR #32). `_SignalAdapter` save-path fix (PR #37). ~130 new tests. DB cutover 2026-04-27: drift=0. | v3.135.0 |
 | — | v3.134.0: V4-DB Phase 1 — `src/persistence/trading_db/` subpackage (8 repos + TradingDB facade + ReconcileService + migration runner + Hypothesis property tests). 99 new tests. No daemon wiring yet. | v3.134.0 |

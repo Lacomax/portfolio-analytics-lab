@@ -28,7 +28,6 @@ pyarrow>=18.0.0
 # Process management (daemon_watchdog, telegram_daemon)
 psutil>=6.0.0
 
-# Note: Visualization deps (matplotlib, seaborn, scipy) optional: pip install -e .[visualization]
 # Note: Backtesting deps (pymoo, scipy) optional: pip install -e .[backtesting]
 # Note: Presentation deps (python-pptx) optional: pip install -e .[presentation]
 # Note: GPU acceleration (cupy-cuda12x) optional: pip install -e .[gpu]

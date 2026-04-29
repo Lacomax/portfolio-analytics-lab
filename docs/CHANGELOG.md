@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.135.2 — cbot_grain auto-roll fix (Bug #4) + IB nightly pause disabled — 2026-04-29
+
+Follow-up to the 2026-04-28 stabilization day. PR #46 (commit `458ef13`) lands two
+operator-driven changes on top of v3.135.1.
+
+**Bug #4 — cbot_grain auto-roll (deferred from stabilization day):**
+- `roll_days` bumped 15 → 25 for `cbot_grain` (ZC-FUT Corn, ZW-FUT Wheat) and
+  `cbot_soybean` (ZS-FUT) in `src/core/futures_registry.py` and the matching
+  entries in `data/symbol_registry.json`.
+- Root cause: physical-deliverable contracts. IB liquidates positions ~5-7 days
+  BEFORE first notice day (last business day of the month before delivery).
+  With `roll_days=15`, ZC May 2026 (expiry 2026-05-14) computed `roll_date=2026-04-29`,
+  but TWS fired the delivery exposure modal on 2026-04-28 at 17:02 — too late. Bumped
+  to 25 moves the roll trigger ~10 days earlier (`roll_date=2026-04-19`), comfortably
+  ahead of IB's actual liquidation window.
+- Scope: ZC, ZW, ZS only. Other physical futures unchanged until evidence surfaces.
+- 6 new tests in `tests/test_cbot_grain_roll_days.py` covering the roll-date math.
+- Symbol registry edit was surgical (3-line patch) rather than a full regeneration to
+  avoid HK `ib_symbol` drift and to preserve TSE `lot_size` from #193.
+
+**IB nightly pause disabled (operator request):**
+- Proactive 04-07 CET API-disconnect window removed from `paper_trader_v4.py` main
+  loop. Replaced with `in_reset_window = False`.
+- Rationale: connector-side cooldowns now cover the TWS reset window without proactive
+  disconnects — 10-min exponential backoff in `_connect_ib_with_backoff` (PR #39) plus
+  the 5-min Error 1100 cooldown in `IBKRConnector` (#189).
+- Variable kept in scope so re-enabling is a one-line revert if the auth-loop pattern
+  returns.
+
+**New bug prevention entry:** #203 (cbot grain roll_days underestimated first-notice-day
+liquidation window).
+
+**Reference:** `docs/incidents/2026-04-28-v4-db-stabilization-day.md` (Bug #4 was listed
+as deferred; now resolved).
+
+---
+
 ## v3.135.1 — V4-DB stabilization day (5 latent bugs + 3 recoveries) — 2026-04-28
 
 After the V4-DB cutover ran on 2026-04-27 (drift=0), a cascade of five latent bugs surfaced during the

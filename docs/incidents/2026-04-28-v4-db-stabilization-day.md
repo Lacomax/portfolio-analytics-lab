@@ -191,9 +191,12 @@ across two ZC cycles during the day (one TARGET auto-exit, one manual close at ~
 
 **What protected us**: Manual operator intervention. No automated protection existed.
 
-**Latent issue (Bug #4, deferred)**: `src/core/futures_roll.py` auto-roll wiring is broken — ZC-FUT
-was never rolled despite `cycle=cbot_grain` in the registry. The modal would have been avoided if
-auto-roll worked. Fix deferred; tracking as TODO Bug #4.
+**Latent issue (Bug #4) — RESOLVED 2026-04-29 (PR #46, v3.135.2)**: The wiring was not broken; the
+`roll_days=15` value was too small for physical-deliverable cbot grains. IB liquidates ~5-7 days BEFORE
+first notice day (last business day of month preceding delivery). With `roll_days=15`, ZC May 2026
+expiry 2026-05-14 → `roll_date=2026-04-29`, but TWS fired the delivery modal on 2026-04-28 (one day
+earlier). Fix: bumped `roll_days` 15→25 for ZC/ZW/ZS, moving the new `roll_date` to 2026-04-19. See
+Bug pattern #203 in `docs/BUG_PREVENTION.md`.
 
 ---
 
@@ -260,7 +263,7 @@ any of the evening restarts.
 
 | ID | Item | Priority |
 |----|------|----------|
-| Bug #4 | Auto-roll futures wiring restoration — ZC delivery warning would not have occurred if `futures_roll.py` wiring worked. `cycle=cbot_grain` in registry, but roll is never triggered. | Medium |
+| ~~Bug #4~~ | ~~Auto-roll futures wiring restoration~~ — **DONE 2026-04-29 (PR #46, v3.135.2)**. `roll_days` 15→25 for cbot_grain (ZC/ZW) and cbot_soybean (ZS); first-notice-day liquidation window now covered. See Bug #203. | — |
 | Phase 3 enhancement | Extend `cutover_v4db.py --apply` to migrate `trades_history` per portfolio. Until done, the JSON fallback in `_load_state_from_db` is load-bearing. | High (before Phase 3a cleanup) |
 | Phase 3 enhancement | Per-trade DB writes during `_complete_exit` (currently only saved on bulk save cycles). Closes the gap where a crash between exit and next save loses a trade record. | Medium |
 

@@ -1,15 +1,15 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-04-28
+**Last Updated:** 2026-04-29
 
 ---
 
-## Current State (v3.135.1)
+## Current State (v3.135.2)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.135.1 |
-| **Tests** | 3,813+ passing / ~130s parallel full suite (7 slow-deselected). ~21 new tests in v3.135.1 (stabilization bugs #198–#202). |
+| **Version** | v3.135.2 |
+| **Tests** | 3,819+ passing / ~130s parallel full suite (7 slow-deselected). +6 cbot_grain roll-date tests in v3.135.2; ~21 new tests in v3.135.1 (stabilization bugs #198–#202). |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75% — recalibrated from 80% in v3.133.2; single source = `pyproject.toml`) |

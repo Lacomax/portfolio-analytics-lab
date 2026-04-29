@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **202 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **203 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -272,10 +272,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-23**: v3.134.0 — V4-DB Phase 1: `src/persistence/trading_db/` subpackage (8 repos + TradingDB facade + ReconcileService + migration runner). 99 new tests. No daemon wiring yet.
 **2026-04-24**: v3.135.0 — V4-DB Phase 2: paper_trader_v4, Telegram, dashboard, CLI now use `data/trading.db` (DB-authoritative). `scripts/cutover_v4db.py` + `scripts/backup_trading_db.py` + watchdog daily backup hook. Bug #194 structurally fixed (`_validate_portfolio_integrity` raises `ValueError` instead of silently clipping cash). `src/telegram/_db_helpers.py` extracted. ~130 new tests. DB cutover ran 2026-04-27 (drift=0 across 5 portfolios).
 **2026-04-28**: v3.135.1 — V4-DB stabilization day: 5 latent bugs fixed (PRs #39/#41/#42/#43/#44) after cutover activated the DB path and exposed a cascade. Two data-loss incidents recovered from auto-backup. Phase 3a T+7 clock reset to 2026-04-28. ~21 new tests.
-**Bug prevention**: #202 (cutover migration gap + DB-first load writes empty trade list back to JSON shadow, wiping 363 trades — fix: JSON fallback when DB.trades empty; auto-backup saved recovery). #198 (IB cold-start race — 5-retry budget exhausted before TWS API ready; fix: exponential backoff 10-min budget). #197 (`_SignalAdapter` silent TypeError on real scanner dicts). #196 (VaR/CVaR monotonicity at quantile boundary).
+**2026-04-29**: v3.135.2 — cbot_grain auto-roll fix (Bug #4 from stabilization day, PR #46): `roll_days` 15→25 for ZC-FUT/ZW-FUT/ZS-FUT to cover IB's first-notice-day liquidation window (was triggering TWS delivery modal before the bot's roll fired). IB nightly pause (04-07 CET API disconnect) DISABLED — connector-side cooldowns (10-min backoff + 5-min Error 1100) handle the TWS reset window without proactive disconnects. 6 new tests. New Bug #203.
+**Bug prevention**: #203 (physical-deliverable futures roll_days must cover first-notice-day liquidation, not just expiry — IB liquidates ~5-7 days before first notice day). #202 (cutover migration gap + DB-first load writes empty trade list back to JSON shadow, wiping 363 trades — fix: JSON fallback when DB.trades empty; auto-backup saved recovery). #198 (IB cold-start race — 5-retry budget exhausted before TWS API ready; fix: exponential backoff 10-min budget).
 
 ---
 
@@ -374,7 +374,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 ---
 
-## Bug Prevention (Top 15 — full 195-item guide in `docs/BUG_PREVENTION.md`)
+## Bug Prevention (Top 15 — full 203-item guide in `docs/BUG_PREVENTION.md`)
 
 1. **Config sync (2 files)**: config.yaml + src/config/dataclasses.py. Loader bridges; trading_config re-imports (v3.132.5).
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info
