@@ -68,6 +68,8 @@ data-loss incidents were recovered from auto-backups. Phase 3a T+7 clock reset t
 
 **Incident post-mortem:** `docs/incidents/2026-04-28-v4-db-stabilization-day.md`.
 
+**Follow-up (2026-04-29) — PR #47:** A sixth latent bug surfaced the next morning when the daemon crashed at startup with `position reconciliation drift: CARVER/NUAI: open=0.0 events=216.0`. PR #43's `_save_state_to_db` only handled NEW symbols (ENTRY) and REMOVED symbols (FULL_EXIT) — it silently dropped partial exits and pyramiding events for symbols present in both DB and current snapshot. NUAI history (ENTRY +433 → silent partial to 217 → FULL_EXIT -217) summed to +216 in the event log while the aggregate showed open=0. Manual reconcile (`db.position_events.record(...)`) unblocked startup; auto-fix sweep applied to SMART/MTN drift post-merge. Same commit also fixed a latent direction-sign bug in PR #43 that would have broken every short position (no production shorts had been opened yet, so it never fired). New bug prevention entry: **#204** (event-source diff must handle three cases — added/removed/changed-in-place — and event delta_shares must follow the aggregate's absolute-value convention). 5 new tests in `tests/test_save_state_partial_exit.py`.
+
 ---
 
 ## v3.135.0 — V4-DB Phase 2 (cutover infra + daemon wiring) — 2026-04-24

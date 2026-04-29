@@ -176,6 +176,59 @@ scope gap.
 
 ---
 
+### Bug #204 — save_state Misses Partial Exits + Pyramiding; Direction-Sign Convention Latent Short-Position Bug (PR #47, surfaced 2026-04-29)
+
+**Discovered**: 2026-04-29 morning. Not part of the EOD-2026-04-28 cascade — surfaced after the next
+daemon restart. Documented here for completeness because it is a continuation of the PR #43 event-source
+work (Bug #201) and shares the same root domain.
+
+**Symptom**: Daemon crashed at startup with `position reconciliation drift: CARVER/NUAI:
+open=0.0 events=216.0`. After patching, a second post-merge sweep found similar drift on
+SMART/MTN (events=8). Auto-fix script swept all portfolios.
+
+**Root cause (primary)**: PR #43's `_save_state_to_db` had three branches when diffing DB open positions
+vs current portfolio: NEW symbol → ENTRY event, REMOVED symbol → FULL_EXIT event, and PRESENT-IN-BOTH →
+no-op. The third branch silently dropped partial exits and pyramiding (additional ENTRY on existing
+symbol). NUAI history on CARVER: ENTRY +433 → silent partial decrement to 217 → FULL_EXIT -217 → events
+sum to +216 while aggregate `open=0`. The reconciler invariant (`sum(events) == aggregate.shares`) fired
+on the next startup.
+
+**Root cause (latent, found while fixing primary)**: PR #43's ENTRY/FULL_EXIT writers multiplied
+`delta_shares` by `direction_sign` (`+1` long, `-1` short). But `positions.shares` is stored as a
+positive absolute value (direction is a separate column). The reconciler invariant compares raw event
+sums against the absolute aggregate. Mixing signed events with absolute shares would have broken every
+short position. No production short positions had been opened yet, so the bug never fired — but it
+would have, on the first short.
+
+**Fix**:
+1. Detect share-count changes within a kept symbol. Decrease → `PARTIAL_EXIT` event with negative delta.
+   Increase → additional `ENTRY` event with positive delta (pyramiding).
+2. Convention: ENTRY events always positive `delta_shares`, EXIT events always negative, regardless of
+   long/short. The `direction` column is the single source of long-vs-short truth.
+
+**Manual recovery applied (CARVER/NUAI)**:
+
+```python
+db.position_events.record(
+    portfolio="CARVER",
+    symbol="NUAI",
+    event_type="PARTIAL_EXIT",
+    delta_shares=-216,
+    ts=datetime.now(UTC),
+    reason="manual_reconcile_post_pr47",
+)
+```
+
+**Tests added**: 5 — `test_partial_exit_writes_event`, `test_pyramiding_writes_additional_entry`,
+`test_no_change_writes_no_event`, `test_full_lifecycle_round_trip`,
+`test_short_position_invariant_holds`. All 5 PR #43 tests still pass = 10/10 round trip.
+
+**Affected files**: `src/paper_trading/state_manager.py` (~30 LOC delta), `tests/test_save_state_partial_exit.py` (new file, 5 tests).
+
+**Bug catalog entry**: BUG_PREVENTION.md #204.
+
+---
+
 ## Operational Recoveries
 
 ### Recovery 1 — ZC Futures Delivery Warning (~17:00)
@@ -264,6 +317,7 @@ any of the evening restarts.
 | ID | Item | Priority |
 |----|------|----------|
 | ~~Bug #4~~ | ~~Auto-roll futures wiring restoration~~ — **DONE 2026-04-29 (PR #46, v3.135.2)**. `roll_days` 15→25 for cbot_grain (ZC/ZW) and cbot_soybean (ZS); first-notice-day liquidation window now covered. See Bug #203. | — |
+| ~~Bug #7 (followup, not in original cascade)~~ | ~~`_save_state_to_db` partial-exit + pyramiding detection + direction-sign convention fix~~ — **DONE 2026-04-29 (PR #47)**. Surfaced morning of 2026-04-29 when daemon crashed at startup with NUAI drift events=216. Manual reconcile applied; permanent fix detects share-count changes within kept symbols and removes direction_sign multiplication. See Bug #204 above. | — |
 | Phase 3 enhancement | Extend `cutover_v4db.py --apply` to migrate `trades_history` per portfolio. Until done, the JSON fallback in `_load_state_from_db` is load-bearing. | High (before Phase 3a cleanup) |
 | Phase 3 enhancement | Per-trade DB writes during `_complete_exit` (currently only saved on bulk save cycles). Closes the gap where a crash between exit and next save loses a trade record. | Medium |
 
@@ -278,5 +332,8 @@ any of the evening restarts.
   `_db_adapters.py` extraction).
 - **Gate conditions** (unchanged from v3.135.0 plan): operator cutover stable + 7-day window + explicit
   operator confirm.
-- **Current state**: All 5 bugs fixed, drift=0 verified, 364 trades intact, 7 IB positions live,
-  daemons running (paper_trader_v4 PID 36904, telegram, dashboard).
+- **Current state** (as of EOD 2026-04-28): All 5 bugs fixed, drift=0 verified, 364 trades intact,
+  7 IB positions live, daemons running (paper_trader_v4 PID 36904, telegram, dashboard).
+- **2026-04-29 update**: Bug #4 resolved (PR #46, see Pending Follow-Ups table). Sixth latent bug
+  (#204, partial-exit detection) surfaced at startup and was fixed in PR #47 — see "Bug #204"
+  section above. Manual reconcile applied to CARVER/NUAI; auto-fix sweep handled SMART/MTN.
