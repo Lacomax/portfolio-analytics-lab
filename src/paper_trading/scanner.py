@@ -113,6 +113,36 @@ def _get_scorer_for_symbol(
         return _scorer_cache[market]
 
 
+def _build_signal_dict_from_obj(symbol: str, signal_obj: Any) -> dict[str, Any]:
+    """Build the signal dict that flows from scanner → entry pipeline.
+
+    Records ``signal_price`` as an immutable snapshot of the bar close that
+    triggered the signal. Downstream callers may mutate ``entry_price`` (FX
+    conversion, stop-floor adjustments) but ``signal_price`` is preserved so
+    ``/slippage`` can measure scan-to-entry drift.
+
+    Args:
+        symbol: Trading symbol the signal is for.
+        signal_obj: The ``Signal`` instance produced by the scorer
+            (must expose ``score``, ``direction``, ``entry_quality``,
+            ``price``, ``stop_loss``, ``target``, ``risk_reward``).
+
+    Returns:
+        Signal dict with the standard keys plus ``signal_price`` snapshot.
+    """
+    return {
+        "symbol": symbol,
+        "score": signal_obj.score,
+        "direction": signal_obj.direction,
+        "entry_quality": signal_obj.entry_quality,
+        "entry_price": signal_obj.price,
+        "signal_price": signal_obj.price,  # Bar-close snapshot, immutable
+        "stop_loss": signal_obj.stop_loss,
+        "target": signal_obj.target,
+        "risk_reward": signal_obj.risk_reward,
+    }
+
+
 class Scanner:
     """Handles market scanning, signal evaluation, and data fetching.
 
@@ -278,16 +308,7 @@ class Scanner:
             if signal_obj is None:
                 return None
 
-            signal = {
-                "symbol": symbol,
-                "score": signal_obj.score,
-                "direction": signal_obj.direction,
-                "entry_quality": signal_obj.entry_quality,
-                "entry_price": signal_obj.price,
-                "stop_loss": signal_obj.stop_loss,
-                "target": signal_obj.target,
-                "risk_reward": signal_obj.risk_reward,
-            }
+            signal = _build_signal_dict_from_obj(symbol, signal_obj)
             er = self.calculate_efficiency_ratio(df)
             signal["efficiency_ratio"] = er
             atr = self.calculate_atr(df)
@@ -630,16 +651,7 @@ class Scanner:
                         if signal_obj is None or signal_obj.score == 0:
                             continue
 
-                        signal = {
-                            "symbol": symbol,
-                            "score": signal_obj.score,
-                            "direction": signal_obj.direction,
-                            "entry_quality": signal_obj.entry_quality,
-                            "entry_price": signal_obj.price,
-                            "stop_loss": signal_obj.stop_loss,
-                            "target": signal_obj.target,
-                            "risk_reward": signal_obj.risk_reward,
-                        }
+                        signal = _build_signal_dict_from_obj(symbol, signal_obj)
 
                         er = self.calculate_efficiency_ratio(df)
                         signal["efficiency_ratio"] = er
@@ -704,7 +716,7 @@ class Scanner:
                         errors += 1
 
         # Sort by absolute score
-        signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)  # type: ignore[arg-type]
+        signals.sort(key=lambda s: abs(s.get("score", 0)), reverse=True)
 
         # Pre-fetch correlation data
         symbols_to_prefetch: set[str] = set()
@@ -718,9 +730,9 @@ class Scanner:
             direction = sig.get("direction", "")
             quality = sig.get("entry_quality", "POOR")
             _raw_score = sig.get("score", 0)
-            score: float = abs(float(_raw_score))  # type: ignore[arg-type]
+            score: float = abs(float(_raw_score))
             _raw_rr = sig.get("risk_reward", 0)
-            rr: float = float(_raw_rr)  # type: ignore[arg-type]
+            rr: float = float(_raw_rr)
 
             if is_crypto_sym:
                 regime_ok = True
