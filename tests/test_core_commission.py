@@ -251,6 +251,116 @@ class TestCommissionEdgeCases:
 
 
 # =============================================================================
+# European stocks tier (Option A — incident 2026-04-29)
+# =============================================================================
+
+
+class TestEuropeanStocksTier:
+    """European stocks (.DE/.L/.PA/.MI/.HE/.LS/.SW/.OL/.AT/.MC/.AS/.BR/.VI)
+    must hit the dedicated ``european_stocks`` schedule, not the US ``stocks``
+    schedule. Audit on 2026-04-29 found IB charged ~8x more on European trades
+    (avg $18/trade) than the paper estimate ($2.24/trade) was modelling. The
+    new tier brings the estimate closer to reality (~$13/trade) without
+    affecting US stocks (already calibrated within 14%).
+    """
+
+    def test_from_production_has_european_stocks(self):
+        """Factory must expose ``european_stocks`` with realistic defaults."""
+        s = CommissionSchedule.from_production()
+        # Confirm schedule has the new attribute
+        assert hasattr(s, "european_stocks")
+        # Defaults: wider spread/slippage and higher minimum than US stocks
+        assert s.european_stocks.min_usd >= 4.00
+        assert s.european_stocks.spread_pct >= 0.0015
+        assert s.european_stocks.slippage_pct >= 0.0005
+
+    def test_from_config_dict_reads_european_stocks(self):
+        """``european_stocks`` block in YAML overrides defaults."""
+        raw = {
+            "european_stocks": {
+                "per_share": 0.005,
+                "min_usd": 5.00,
+                "max_pct": 0.03,
+                "spread_pct": 0.0030,
+                "slippage_pct": 0.0010,
+            },
+        }
+        s = CommissionSchedule.from_config_dict(raw)
+        assert s.european_stocks.min_usd == 5.00
+        assert s.european_stocks.spread_pct == 0.0030
+
+    def test_european_stock_uses_european_tier(self):
+        """A ``.HE`` stock (NESTE.HE) routes to ``european_stocks``, not ``stocks``."""
+        s = CommissionSchedule.from_production()
+        # NESTE.HE (Helsinki) — typical CARVER position size
+        commission_eu = calculate_commission(33, 28.0, "NESTE.HE", s)
+        # Same shares/price treated as US stock baseline
+        commission_us = calculate_commission(33, 28.0, "AAPL", s)
+        assert commission_eu > commission_us, (
+            f"European stock commission ({commission_eu:.2f}) must exceed "
+            f"US baseline ({commission_us:.2f}); otherwise the routing "
+            f"is not in effect."
+        )
+
+    @pytest.mark.parametrize(
+        "symbol",
+        [
+            "NESTE.HE",
+            "NOKIA.HE",
+            "EDP.LS",
+            "RWE.DE",
+            "IFX.DE",
+            "TTE.PA",
+            "SPM.MI",
+            "VAR.OL",
+            "BAS.DE",
+            "ALV.DE",
+            "ABBN.SW",
+            "EQQQ.L",
+            "GLEN.L",
+        ],
+    )
+    def test_all_european_suffixes_route_to_european_tier(self, symbol):
+        """Every European exchange suffix observed in CARVER routes correctly."""
+        s = CommissionSchedule.from_production()
+        commission = calculate_commission(50, 30.0, symbol, s)
+        # If routing failed (US tier), commission would be ~$1.50 (per_share floor).
+        # European tier produces $4+ via min_usd alone.
+        assert commission >= 4.00, (
+            f"{symbol} commission {commission:.2f} too low — likely fell through to US tier."
+        )
+
+    def test_us_stocks_still_use_us_tier(self):
+        """AAPL / MSFT / TSLA continue to use the US tier (no regression)."""
+        s = CommissionSchedule.from_production()
+        for sym in ("AAPL", "MSFT", "TSLA", "NVDA"):
+            comm = calculate_commission(10, 150.0, sym, s)
+            # US tier with 10 shares @ $150 = $1500. Per-share = $0.05.
+            # Min = $1.00 floor → base ~$1.00. Plus tiny spread/slippage.
+            # Should be well under $3.
+            assert comm < 3.00, f"{sym} unexpectedly high US commission: {comm:.2f}"
+
+    def test_leveraged_etfs_unchanged(self):
+        """Leveraged ETFs (SOXL, etc.) still use ``leveraged_etfs`` tier even
+        if the symbol happens to look like it could match elsewhere."""
+        s = CommissionSchedule.from_production()
+        # SOXL is US leveraged — should not accidentally match any "european" rule
+        comm = calculate_commission(20, 25.0, "SOXL", s)
+        # leveraged_etfs golden value approx (from existing test_soxl_50_at_25):
+        # base $1, spread $0.10, slippage ~$0.10 → ~$1.20 for 20@$25
+        assert comm < 2.00
+
+    def test_futures_unaffected(self):
+        """Futures (MES-FUT, ZC-FUT, etc.) use the registry per-contract rate
+        and bypass stocks/european entirely."""
+        s = CommissionSchedule.from_production()
+        comm = calculate_commission(1, 4500.0, "MES-FUT", s)
+        # MES per-contract from registry; the stocks/european tier shouldn't fire
+        assert comm > 0
+        assert comm < 5.00  # well under what a stock value of $4500 would compute
+
+
+# =============================================================================
 # Round-trip commission
 # =============================================================================
 

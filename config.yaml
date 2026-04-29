@@ -547,6 +547,17 @@ commissions:
     # Leveraged ETFs: slightly wider but still liquid
     spread_pct: 0.0002      # 0.02% (was 0.04%)
     slippage_pct: 0.0002    # 0.02% (was 0.03%)
+  # Calibrated 2026-04-29 from CARVER vs IB audit: real IB charged
+  # ~$18/round-trip on EU trades vs paper estimating $2.24 (8x). Causes:
+  # higher exchange minima (€2-3/order), FX conversion (~20bps), wider
+  # spreads, stamp duty on UK buys. Routed via .DE/.L/.PA/.MI/.HE/.LS/.SW/
+  # .OL/.AT/.MC/.AS/.BR/.VI/.ST/.CO/.IR suffix in core/commission.py.
+  european_stocks:
+    per_share: 0.005        # similar IBKR per-share to US
+    min_usd: 4.00           # ~€3-4 minimum across IBIS/LSE/BVME/HEX
+    max_pct: 0.02           # 2% cap (wider than US to allow stamp duty)
+    spread_pct: 0.0020      # 20 bps — wider markets + FX conversion
+    slippage_pct: 0.0010    # 10 bps — non-US liquidity
 
 # =============================================================================
 # TECHNICAL INDICATORS SETTINGS

@@ -29,6 +29,42 @@ from src.core.symbol_registry import (
 # NOTE: trading_config imports commission (circular), so MetFuturesLimits
 # must stay as a lazy import inside calculate_commission().
 
+# European exchange suffixes used in the project's symbol set.
+# Yahoo/IBKR convention: <root>.<exchange>. Matched at calculate_commission
+# time to route stocks to the dedicated ``european_stocks`` schedule.
+# Reference: ``src/core/symbol_registry.py::get_region`` returns "european"
+# for these — kept here as a frozen tuple to avoid the registry round-trip
+# on the hot path.
+_EUROPEAN_SUFFIXES: tuple[str, ...] = (
+    ".DE",  # IBIS / XETRA — Frankfurt
+    ".L",  # LSE — London
+    ".PA",  # SBF — Paris
+    ".MI",  # BVME — Milan
+    ".HE",  # HEX — Helsinki
+    ".LS",  # BVL — Lisbon
+    ".SW",  # EBS — Switzerland (SIX)
+    ".OL",  # OSE — Oslo
+    ".AT",  # ASEX — Athens
+    ".MC",  # BMF — Madrid
+    ".AS",  # AEB — Amsterdam
+    ".BR",  # ENEXT.BE — Brussels
+    ".VI",  # VIE — Vienna
+    ".ST",  # SFB — Stockholm
+    ".CO",  # CSE — Copenhagen
+    ".IR",  # ISE — Dublin
+)
+
+
+def _is_european_stock(symbol: str) -> bool:
+    """Return True if ``symbol`` ends in a known European exchange suffix.
+
+    Cheap suffix check that avoids loading the symbol registry on the hot
+    commission path. Futures (``-FUT``), forex (``-FX``), CFDs (``-CFD``)
+    and crypto (``-USD``) are filtered upstream by ``AssetClass``, so this
+    only sees stock-shaped symbols.
+    """
+    return symbol.endswith(_EUROPEAN_SUFFIXES)
+
 
 @dataclass(frozen=True)
 class CommissionConfig:
@@ -59,6 +95,7 @@ class CommissionSchedule:
     crypto: CommissionConfig
     stocks: CommissionConfig
     leveraged_etfs: CommissionConfig
+    european_stocks: CommissionConfig
     # Non-linear slippage settings
     typical_trade_size: float = 2000.0
     quadratic_impact_factor: float = 0.0001
@@ -89,6 +126,18 @@ class CommissionSchedule:
                 spread_pct=0.0002,  # 0.02% (wider)
                 slippage_pct=0.0002,  # 0.02% (wider)
             ),
+            european_stocks=CommissionConfig(
+                # IB charges €1.50-3 minimum + 0.05-0.10% on European exchanges,
+                # plus FX conversion (~20bps) and wider spreads. The 2026-04-29
+                # incident found IB charging ~$18/round-trip vs paper $2.24 for
+                # CARVER European positions (8x understatement). These defaults
+                # close most of that gap while preserving the formula structure.
+                per_share=0.005,
+                min_usd=4.00,  # ~€3-4 typical IB minimum on EU venues
+                max_pct=0.02,  # 2% cap (wider than US 1% to allow stamp duty)
+                spread_pct=0.0020,  # 20 bps — wider markets + FX conversion
+                slippage_pct=0.0010,  # 10 bps — non-US liquidity
+            ),
         )
 
     @classmethod
@@ -104,6 +153,7 @@ class CommissionSchedule:
         crypto_raw = raw.get("crypto", {})
         stock_raw = raw.get("stocks", {})
         lev_raw = raw.get("leveraged_etfs", {})
+        eu_raw = raw.get("european_stocks", {})
 
         return cls(
             crypto=CommissionConfig(
@@ -124,6 +174,13 @@ class CommissionSchedule:
                 spread_pct=lev_raw.get("spread_pct", 0.0002),
                 slippage_pct=lev_raw.get("slippage_pct", 0.0002),
             ),
+            european_stocks=CommissionConfig(
+                per_share=eu_raw.get("per_share", 0.005),
+                min_usd=eu_raw.get("min_usd", 4.00),
+                max_pct=eu_raw.get("max_pct", 0.02),
+                spread_pct=eu_raw.get("spread_pct", 0.0020),
+                slippage_pct=eu_raw.get("slippage_pct", 0.0010),
+            ),
         )
 
     @classmethod
@@ -136,7 +193,7 @@ class CommissionSchedule:
             pct: Commission rate as decimal (0.0014 = 0.14%)
         """
         config = CommissionConfig(rate_pct=pct)
-        return cls(crypto=config, stocks=config, leveraged_etfs=config)
+        return cls(crypto=config, stocks=config, leveraged_etfs=config, european_stocks=config)
 
 
 def calculate_commission(
@@ -222,8 +279,13 @@ def calculate_commission(
     if is_leveraged_etf(symbol, leveraged_set):
         # Leveraged ETFs: IBKR rate + wider spread + non-linear slippage
         cfg = schedule.leveraged_etfs
+    elif _is_european_stock(symbol):
+        # European stocks: higher minimum + FX conversion + wider spreads.
+        # See incident 2026-04-29 (CARVER bleeding ~$16/round-trip on EU
+        # trades vs paper $2/trade).
+        cfg = schedule.european_stocks
     else:
-        # Stocks: IBKR rate + spread + non-linear slippage
+        # Stocks (US default): IBKR rate + spread + non-linear slippage
         cfg = schedule.stocks
 
     # Base commission: per-share with min/max bounds
