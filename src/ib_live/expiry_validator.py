@@ -36,6 +36,13 @@ logger = logging.getLogger(__name__)
 # >2 days likely means our expiry_rule is wrong (not just a holiday shift).
 MAX_ACCEPTABLE_DELTA_DAYS = 2
 
+# CME futures month codes (used in IB ``localSymbol`` like "MCLM6" = MCL June 2026).
+# Source: CME Group standard month-code convention.
+_FUTURES_MONTH_CODES: dict[str, int] = {
+    "F": 1, "G": 2, "H": 3, "J": 4, "K": 5, "M": 6,
+    "N": 7, "Q": 8, "U": 9, "V": 10, "X": 11, "Z": 12,
+}  # fmt: skip
+
 
 def validate_futures_expiry(
     symbol: str,
@@ -85,8 +92,15 @@ def validate_futures_expiry(
 
     expiry_rule = spec.expiry_rule or "third_friday"
 
-    # Our contract month: extract YYYYMM from IB's resolved YYYYMMDD
-    contract_month = ib_date_str[:6]
+    # Resolve contract month. For families that terminate in the prior calendar
+    # month (e.g. NYMEX crude CL/MCL), ``ib_date_str[:6]`` is wrong by one month.
+    # Prefer ``localSymbol`` (e.g. "MCLM6") which is the canonical contract-month
+    # label; fall back to the LTD prefix when the symbol is missing or
+    # unparseable.
+    local_symbol = getattr(contract, "localSymbol", "") or ""
+    contract_month = _contract_month_from_local_symbol(local_symbol, ib_date_str)
+    if contract_month is None:
+        contract_month = ib_date_str[:6]
 
     try:
         our_date = get_expiry_date(contract_month, expiry_rule)
@@ -156,3 +170,60 @@ def _parse_ib_date(date_str: str) -> date | None:
     except (ValueError, IndexError):
         pass
     return None
+
+
+def _contract_month_from_local_symbol(local_symbol: str, ib_date_str: str) -> str | None:
+    """Extract YYYYMM contract-month from an IB ``localSymbol``.
+
+    IB's ``localSymbol`` follows the CME convention ``ROOT + MONTH_CODE + YEAR``
+    where ``MONTH_CODE`` is one letter (F/G/H/J/K/M/N/Q/U/V/X/Z) and ``YEAR`` is
+    one digit. Example: ``"MCLM6"`` = MCL June 2026, ``"CLN6"`` = CL July 2026.
+
+    The 1-digit year is ambiguous (M6 could be 2016, 2026, 2036, ...). We
+    disambiguate by anchoring to the LTD year from ``ib_date_str``: pick the
+    decade-of-LTD-year and snap the contract year to ±5 years of LTD year.
+
+    Args:
+        local_symbol: IB localSymbol string. Empty / unparseable returns None.
+        ib_date_str: IB ``lastTradeDateOrContractMonth`` (YYYYMMDD or YYYYMM)
+            used as the year anchor.
+
+    Returns:
+        ``"YYYYMM"`` contract-month string, or ``None`` if either input is
+        unparseable.
+    """
+    if not local_symbol or not ib_date_str or len(ib_date_str) < 4:
+        return None
+
+    # The month code is the last alpha character; the year digit(s) follow.
+    code_idx = -1
+    for i in range(len(local_symbol) - 1, -1, -1):
+        if local_symbol[i].isalpha():
+            code_idx = i
+            break
+    if code_idx < 0 or code_idx == len(local_symbol) - 1:
+        return None
+
+    code = local_symbol[code_idx]
+    if code not in _FUTURES_MONTH_CODES:
+        return None
+    month = _FUTURES_MONTH_CODES[code]
+
+    year_digits = local_symbol[code_idx + 1 :]
+    if not year_digits.isdigit():
+        return None
+
+    try:
+        ltd_year = int(ib_date_str[:4])
+    except ValueError:
+        return None
+
+    # Anchor the year: pick the candidate within ±5 years of LTD year.
+    last_digit = int(year_digits[-1])
+    candidate = (ltd_year // 10) * 10 + last_digit
+    if candidate - ltd_year > 5:
+        candidate -= 10
+    elif ltd_year - candidate > 5:
+        candidate += 10
+
+    return f"{candidate:04d}{month:02d}"

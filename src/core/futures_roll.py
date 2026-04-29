@@ -13,7 +13,8 @@ Supported expiry rules:
     - "third_wednesday": 3rd Wednesday of month (VIX futures)
     - "last_business_day": Last weekday of month (generic fallback)
     - "third_last_biz_day": 3rd-to-last business day of month (COMEX: MGC, SIL)
-    - "three_biz_before_25th_prior": 3 biz days before 25th of prior month (NYMEX crude: MCL)
+    - "three_biz_before_25th_prior": 3 biz days before 25th of prior month (NYMEX crude: CL)
+    - "mcl_expiry": 1 biz day before three_biz_before_25th_prior (NYMEX micro crude: MCL)
     - "three_biz_before_first": 3 biz days before 1st of contract month (NYMEX gas: NG)
     - "seventh_last_biz_day": 7th-to-last business day of month (CBOT: 10Y/ZN)
 
@@ -78,7 +79,8 @@ def get_expiry_date(
         - "third_wednesday": 3rd Wednesday of month (VIX futures)
         - "last_business_day": Last weekday of month (generic fallback)
         - "third_last_biz_day": 3rd-to-last business day (COMEX: MGC, SIL)
-        - "three_biz_before_25th_prior": 3 biz before 25th of prior month (NYMEX crude: MCL)
+        - "three_biz_before_25th_prior": 3 biz before 25th of prior month (NYMEX crude: CL)
+        - "mcl_expiry": 1 biz day before three_biz_before_25th_prior (NYMEX micro crude: MCL)
         - "three_biz_before_first": 3 biz before 1st of contract month (NYMEX gas: NG)
         - "seventh_last_biz_day": 7th-to-last business day (CBOT: 10Y/ZN)
 
@@ -132,7 +134,7 @@ def get_expiry_date(
 
     if expiry_rule == "three_biz_before_25th_prior":
         # 3 business days before the 25th of the month PRIOR to contract month
-        # (NYMEX crude oil: MCL)
+        # (NYMEX crude oil: CL)
         if month == 1:
             prior_year, prior_month = year - 1, 12
         else:
@@ -148,6 +150,20 @@ def get_expiry_date(
             d -= timedelta(days=1)
             if d.weekday() < 5:
                 count += 1
+        return d
+
+    if expiry_rule == "mcl_expiry":
+        # NYMEX Micro WTI Crude Oil (MCL): per CME spec, MCL terminates exactly
+        # 1 business day BEFORE the corresponding-month CL contract terminates.
+        # Recursively compute CL's date, then walk back 1 biz day.
+        # Note: this implementation uses weekend-only "biz day" semantics, as
+        # the rest of futures_roll does. US holidays (Memorial Day etc.) are
+        # not currently honoured; expect ≤2-day deltas vs IB on holiday-
+        # adjacent months, which stays inside MAX_ACCEPTABLE_DELTA_DAYS.
+        cl_date = get_expiry_date(contract_month, expiry_rule="three_biz_before_25th_prior")
+        d = cl_date - timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= timedelta(days=1)
         return d
 
     if expiry_rule == "three_biz_before_first":
