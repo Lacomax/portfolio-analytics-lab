@@ -245,7 +245,7 @@ class EntryPipeline:
         # Wins don't clear loss_times — time window handles expiration
 
     def _check_daily_loss_limit(self, portfolio: Portfolio) -> tuple[bool, str]:
-        """Check B4: Daily loss limit."""
+        """Check B4: Daily loss limit (per-portfolio override aware)."""
         today = datetime.now(tz=UTC).strftime("%Y-%m-%d")
         if portfolio.day_start_date != today:
             portfolio.day_start_equity = portfolio.get_equity()
@@ -259,10 +259,13 @@ class EntryPipeline:
         else:
             daily_pnl_pct = 0.0
 
-        if daily_pnl_pct <= self.config.risk.daily_loss_limit_pct:
+        # Resolve the limit through TradingConfig so per-portfolio overrides
+        # (e.g. HYBRID -5% to absorb CARVER-sized dollar swings) take effect.
+        limit_pct = self.config.get_daily_loss_limit_pct(portfolio.name)
+        if daily_pnl_pct <= limit_pct:
             return (
                 False,
-                f"Daily loss limit ({daily_pnl_pct:.1f}% <= {self.config.risk.daily_loss_limit_pct}%)",
+                f"Daily loss limit ({daily_pnl_pct:.1f}% <= {limit_pct}%)",
             )
 
         return True, "OK"

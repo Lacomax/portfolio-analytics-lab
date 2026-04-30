@@ -361,11 +361,17 @@ class Config:
         """
         r = self._raw.get("risk", {})
         e = self._raw.get("entry", {})
+        # Normalise per-portfolio override keys to UPPERCASE for case-insensitive
+        # lookup downstream (matches Portfolio.name convention). Cast values to
+        # float so YAML ints don't silently mis-compare.
+        raw_overrides = r.get("daily_loss_limit_overrides", {}) or {}
+        overrides = {str(k).upper(): float(v) for k, v in raw_overrides.items()}
         return RiskConfig(
             min_risk_reward=e.get("min_risk_reward", 1.2),
             min_efficiency_ratio=e.get("min_efficiency_ratio", 0.2),
             correlation_threshold_stock=r.get("correlation_threshold_stock", 0.70),
             daily_loss_limit_pct=r.get("daily_loss_limit_pct", -3.0),
+            daily_loss_limit_overrides=overrides,
             emergency_drawdown_pct=r.get("emergency_drawdown_pct", 10.0),
             min_correlation_data_points=r.get("min_correlation_data_points", 20),
             min_correlation_combined=r.get("min_correlation_combined", 10),

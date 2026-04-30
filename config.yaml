@@ -363,6 +363,18 @@ sector_regime_proxy:
 # =============================================================================
 risk:
   daily_loss_limit_pct: -3.0      # B4: Halt trading if daily loss exceeds -3%
+  # Per-portfolio overrides for the daily-loss circuit breaker.
+  # HYBRID/CARVER/MAX use CARVER ATR-targeted sizing, which produces dollar
+  # swings ~50-67% larger per trade than SMART/CONSERVATIVE for equivalent
+  # signals. A single -3% cap halts them ~1.5× more often than SMART for
+  # the same underlying alpha — entries get blocked, drawdowns can't recover.
+  # Audit 2026-04-30: HYBRID had 53 trades vs SMART's 117 cumulatively
+  # because it sat on the circuit breaker chronically. Looser limits scale
+  # the cap to the portfolio's actual sizing.
+  daily_loss_limit_overrides:
+    HYBRID: -5.0                  # CARVER sizing
+    CARVER: -5.0                  # CARVER sizing
+    MAX: -5.0                     # most aggressive sizing
   emergency_drawdown_pct: 10.0    # B5: Create STOP_TRADING if DD exceeds 10%
   # B1: Correlation filter thresholds
   correlation_threshold_stock: 0.70   # Max correlation between stock positions
