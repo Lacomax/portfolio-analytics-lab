@@ -52,6 +52,43 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _resolve_recorded_commissions(
+    position: Position,
+    paper_entry_estimate: float,
+    paper_exit_estimate: float,
+) -> tuple[float, float]:
+    """Pick real IB commissions when ``ib_execution`` carries them, paper
+    estimates otherwise. Used at Trade-record creation time so the historical
+    record reflects what IB actually charged us, while the paper estimator
+    keeps running for decision-time logic (sizing, ``calculate_dynamic_breakeven_pct``,
+    ``min_profit_fee_ratio`` filter).
+
+    Convention:
+    - ``ib_execution.commission`` (set at entry-fill success in
+      ``paper_trader_v4.py:_process_ib_entry``) → entry fee
+    - ``ib_execution.exit_commission`` (set in ``_sync_ib_exit`` on success) → exit fee
+    - Either may be missing (paper-only positions, IB exit not yet completed,
+      or commission report dropped). ``is not None`` keeps a real ``0.0`` from
+      being treated as "no data" (genuine zero-fee fills exist on certain
+      promotional accounts and exchange-cleared products).
+
+    Recorded commission diverging from ``portfolio.total_commissions``
+    (still tracked in paper-estimate terms after PR #51) is intentional —
+    the trade-record is the historical truth, the accumulator is the paper
+    operating budget. /metrics IB row uses trade fields directly so its
+    output gets more accurate immediately; /status's equity-derived realised
+    keeps using the paper accumulator. See audit 2026-04-30.
+    """
+    ib = position.ib_execution
+    if ib is None:
+        return paper_entry_estimate, paper_exit_estimate
+    real_entry = ib.get("commission")
+    real_exit = ib.get("exit_commission")
+    entry = float(real_entry) if real_entry is not None else paper_entry_estimate
+    exit_ = float(real_exit) if real_exit is not None else paper_exit_estimate
+    return entry, exit_
+
+
 class ExitPipeline:
     """Orchestrates exit decisions and position updates across all portfolios.
 
@@ -386,6 +423,13 @@ class ExitPipeline:
             else f"{symbol}_{id(position)}"
         )
 
+        # Use real IB commissions in the trade record when available, paper
+        # estimates otherwise. The estimator already ran at decision time
+        # (sizing/breakeven); now we record what IB actually charged.
+        recorded_entry_comm, recorded_exit_comm = _resolve_recorded_commissions(
+            position, position.entry_commission, commission
+        )
+
         # Create trade record using core Trade type
         trade = Trade(
             symbol=symbol,
@@ -398,8 +442,8 @@ class ExitPipeline:
             exit_reason=reason,
             entry_time=position.entry_time,
             exit_time=datetime.now(tz=UTC),
-            entry_commission=position.entry_commission,
-            exit_commission=commission,
+            entry_commission=recorded_entry_comm,
+            exit_commission=recorded_exit_comm,
             signal_quality=position.signal_quality,
             signal_score=position.signal_score,
             signal_price=position.signal_price,

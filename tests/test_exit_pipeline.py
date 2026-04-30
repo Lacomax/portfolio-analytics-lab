@@ -243,6 +243,109 @@ class TestExitPosition:
         assert trade.exit_commission > 0
         assert portfolio.total_commissions > 0
 
+    def test_trade_record_uses_real_ib_entry_commission_when_available(self):
+        """When the position carries a real IB entry fee, the resulting Trade
+        record stores the IB real value — not the paper-side estimate. This
+        is the principled fix from the 2026-04-30 audit: paper estimates run
+        at decision time (sizing, breakeven, profit/fee filter), but the
+        historical record reflects the reality IB charged us."""
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(symbol="AAPL", shares=10, entry_commission=1.50)
+        # Position was opened via IB. ib_execution carries the real entry fee.
+        pos.ib_execution = {
+            "status": "OPEN",
+            "fill_price": 150.10,
+            "entry_paper_price": 150.0,
+            "fill_shares": 10,
+            "commission": 0.85,  # ← IB real fee, ~half of paper estimate
+            "current_stop": 145.0,
+        }
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
+
+        trade = portfolio.trades[0]
+        assert trade.entry_commission == pytest.approx(0.85), (
+            f"Trade record should carry the IB real entry fee (0.85), "
+            f"got {trade.entry_commission}. Paper estimate was 1.50 — using "
+            f"that here would understate fees and overstate net P&L."
+        )
+
+    def test_trade_record_uses_real_ib_exit_commission_when_available(self):
+        """Symmetrically: when ``_sync_ib_exit`` has stamped the real IB exit
+        fee on the position, the Trade record uses that value (not the
+        paper-side commission re-computed at trade-creation time)."""
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(symbol="AAPL", shares=10, entry_commission=1.50)
+        pos.ib_execution = {
+            "status": "OPEN",
+            "fill_price": 150.10,
+            "entry_paper_price": 150.0,
+            "fill_shares": 10,
+            "commission": 0.85,
+            "exit_commission": 0.92,  # ← IB real exit fee
+            "current_stop": 145.0,
+        }
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
+
+        trade = portfolio.trades[0]
+        assert trade.exit_commission == pytest.approx(0.92), (
+            f"Trade record should carry the IB real exit fee (0.92), got {trade.exit_commission}."
+        )
+
+    def test_paper_only_position_keeps_paper_estimates(self):
+        """Without ``ib_execution`` (paper-only portfolios), the Trade record
+        falls back to the paper-side estimator — the existing behavior for
+        CONSERVATIVE/HYBRID/SMART/MAX is preserved."""
+        portfolio = _make_portfolio("SMART", 10000.0)
+        pos = _make_position(symbol="AAPL", shares=10, entry_commission=1.50)
+        pos.ib_execution = None  # Paper-only — no IB data
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"smart": portfolio})
+        pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
+
+        trade = portfolio.trades[0]
+        # Entry comes from position.entry_commission (paper, set at entry).
+        assert trade.entry_commission == pytest.approx(1.50)
+        # Exit was computed by calculate_commission inside exit_position.
+        assert trade.exit_commission > 0  # whatever the estimator returned
+
+    def test_ib_executed_but_no_exit_commission_yet_uses_paper_for_exit(self):
+        """If IB entry succeeded but the exit commission has NOT been stamped
+        (e.g. ``_sync_ib_exit`` hadn't run yet because the deferred-close path
+        is in flight), use the paper estimate for ``exit_commission``. Entry
+        still comes from the IB real value already on the position."""
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(symbol="AAPL", shares=10, entry_commission=1.50)
+        pos.ib_execution = {
+            "status": "OPEN",
+            "fill_price": 150.10,
+            "fill_shares": 10,
+            "commission": 0.85,  # ← IB entry real
+            # NOTE: no "exit_commission" key
+        }
+        portfolio.positions["AAPL"] = pos
+        portfolio.cash -= 150.0 * 10
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
+
+        trade = portfolio.trades[0]
+        # Entry uses IB real (since available)
+        assert trade.entry_commission == pytest.approx(0.85)
+        # Exit falls back to paper estimate (since IB exit not yet stamped)
+        assert trade.exit_commission > 0
+        # Sanity: paper estimate is in the ~$1+ range for a $1500 stock trade
+        assert trade.exit_commission >= 1.0
+
     def test_total_commissions_no_double_count_on_ib_exit(self):
         """``total_commissions`` must increment by the paper estimate ONLY,
         never by ``ib_execution.exit_commission`` as well.
@@ -282,25 +385,35 @@ class TestExitPosition:
         # entry comm has accumulated so far).
         commissions_before = portfolio.total_commissions
 
+        # Compute the paper estimate explicitly so the test does not depend on
+        # the Trade record's commission field — which since the 2026-04-30
+        # audit reflects the IB real value (e.g. 0.92 here), not the paper
+        # estimate. The accumulator (``total_commissions``) still tracks the
+        # paper estimate so paper-side cash math stays consistent.
+        from src.core.commission import calculate_commission
+
+        expected_paper_estimate = calculate_commission(10, 155.0, "AAPL")
+        assert expected_paper_estimate > 0
+        # Sanity: paper estimate and IB real are clearly distinguishable so
+        # a regression that picked the wrong one would be visible here.
+        assert abs(expected_paper_estimate - 0.92) > 0.10
+
         pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
         pipeline.exit_position(portfolio, "AAPL", "STOP_LOSS")
 
-        trade = portfolio.trades[0]
-        paper_exit_estimate = trade.exit_commission
-        assert paper_exit_estimate > 0, "paper exit commission must be positive"
-
-        # The accumulator must increase by paper_exit_estimate ONLY,
-        # not by paper_exit_estimate + ib_real_exit_commission.
+        # The accumulator must increase by the paper estimate ONLY,
+        # not by paper_estimate + ib_real_exit_commission.
         actual_delta = portfolio.total_commissions - commissions_before
-        assert actual_delta == pytest.approx(paper_exit_estimate, abs=0.01), (
+        assert actual_delta == pytest.approx(expected_paper_estimate, abs=0.01), (
             f"total_commissions delta should equal paper estimate only "
-            f"({paper_exit_estimate:.4f}), got {actual_delta:.4f}. "
-            f"If delta ≈ paper + IB ({paper_exit_estimate + 0.92:.4f}), the "
-            f"double-count bug regressed."
+            f"({expected_paper_estimate:.4f}), got {actual_delta:.4f}. "
+            f"If delta ~ paper + IB ({expected_paper_estimate + 0.92:.4f}), "
+            f"the double-count bug regressed."
         )
 
         # The real IB exit commission is still preserved on the trade record's
         # ib_execution dict for TCA / /slippage analytics.
+        trade = portfolio.trades[0]
         assert trade.ib_execution is not None
         assert trade.ib_execution.get("exit_commission") == pytest.approx(0.92)
 
