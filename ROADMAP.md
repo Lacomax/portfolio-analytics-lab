@@ -1,15 +1,15 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-04-29
+**Last Updated:** 2026-04-30
 
 ---
 
-## Current State (v3.135.2)
+## Current State (v3.136.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.135.2 |
-| **Tests** | 3,988 total (3,981 dev-loop, 7 slow-deselected) / ~130s parallel full suite. +6 cbot_grain roll-date tests in v3.135.2; ~21 new tests in v3.135.1 (stabilization bugs #198–#202). |
+| **Version** | v3.136.0 |
+| **Tests** | 4,057 total (4,050 dev-loop, 7 slow-deselected) / ~130s parallel full suite. +29 in v3.136.0 (PR #53 17 + PR #54 5 + PR #55 4+1 updated + PR #56 3); +6 cbot_grain roll-date tests in v3.135.2; ~21 new tests in v3.135.1 (stabilization bugs #198–#202). |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75% — recalibrated from 80% in v3.133.2; single source = `pyproject.toml`) |
@@ -312,7 +312,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 | **CPCV Validation** | All robust | 5/5 robust | Done |
 | **OOS Sharpe** | > 0 | MAX 0.30, SMART 0.25, HYBRID 0.24 | Done |
 | **IB Live Running** | Yes | Unified executor (v3.103.0), archived ib_live_v4 (v3.108.0), IB display parity (v3.115.0), kill switches (v3.116.0), futures expiry validator (v3.117.2), IB always visible (v3.117.5), max_risk_at_stop_pct + /positions fill_price (v3.119.0) | Done |
-| **Bug Patterns** | 30+ | 195 in `docs/BUG_PREVENTION.md` (+#194 silent cash clip fixed v3.135.0, +#195 DB adapter gross P&L contract) | Done |
+| **Bug Patterns** | 30+ | 208 in `docs/BUG_PREVENTION.md` (+#205 trade-on-closed-exchange = orphans, +#206 per-portfolio daily-loss calibration, +#207 estimator-vs-truth split, +#208 exchange holidays in calendar) | Done |
 | **Dashboard** | Client-side, < 100KB refresh | 15-50KB JSON, CSP, ARIA, pagination | Done |
 | **v4.0.0: Trade DB** | SQLite replaces JSON | **Done** (v3.135.0 cutover 2026-04-27); Phase 3a cleanup planned | Done |
 | **v4.0.0: Scan Time** | < 1 min | 5-8 min | Planned (June 2026) |
@@ -390,6 +390,17 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 ---
 
 **Next Review:** End of May (May 31, 2026) — after V4-DB Phase 3a stabilization window
+
+---
+
+## ~~v3.136.0 — Post-cutover stabilization cluster (4 PRs)~~ [Done 2026-04-30]
+
+Four reactive PRs land on the post-cutover stabilization theme. Test count: 4,050 dev-loop / 4,057 total (+29 from v3.135.2).
+
+- **PR #53** (`5a96431`) `fix(exit)`: three sub-bugs unified, all sourcing IB orphans on equity-likes when the underlying exchange is shut. Bug A — `should_close_for_eod` had a `t >= close_time` fallback firing EOD every cycle after close (paper executed at stale price, IB couldn't, orphan). Bug B — `update_position` evaluated trail-stops on stale post-close ticks. Bug C — `close_queue.append_ib_close_requests` mixed Yahoo (`SPM.MI`) and IB (`SPM`) symbol formats so dedup-by-symbol treated them as distinct, queue grew unbounded. Fix removes EOD fallback branch, adds market-hours gate to `update_position` (equity-likes only — crypto/futures/forex unaffected), adds `_normalize_to_ib_symbol` registry-driven helper that converts Yahoo→IB before dedup (preserves Yahoo as `yahoo_symbol`). 17 new tests. New Bug pattern **#205**.
+- **PR #54** (`c7492a7`) `feat(risk)`: per-portfolio `daily_loss_limit_overrides`. CARVER-sized portfolios (HYBRID/CARVER/MAX) absorb dollar swings ~50-67% larger than SMART for equivalent signals; sharing global -3% cap halted them ~1.5x more often. Audit (2026-04-30): HYBRID 53 trades vs SMART 117 cumulative; today HYBRID 0 vs SMART 5 ENTERs because HYBRID sat on -5.6% breaker all day with literally identical filters. Production defaults: HYBRID/CARVER/MAX → -5.0%, others fall back to global -3.0%. New `TradingConfig.get_daily_loss_limit_pct(portfolio_name)` helper (case-insensitive). Config 4-file sync (config.yaml + dataclasses + loader + trading_config). 5 new tests. New Bug pattern **#206**.
+- **PR #55** (`197db1b`) `feat(trade-record)`: real IB commissions on Trade record when `ib_execution.commission` / `exit_commission` are populated. Paper estimator was off by ~8x for European stocks (~14% even US); PR #52 closed ~72% via european_stocks tier, residual ~28% is per-exchange noise no estimator can capture cleanly. New `_resolve_recorded_commissions` helper distinguishes paper vs IB at Trade construction; uses `is not None` (not truthy) so legitimate `0.0` is preserved. **Estimator still runs at decision time** (sizing, breakeven, profit/fee filter, backtests). **`portfolio.total_commissions` and `cash` continue tracking paper estimates** for cash-management consistency — trade record = historical truth, accumulator = paper operating budget. `/metrics IB` row gets more accurate immediately; `/status`'s realised stays self-consistent. Partial exits stay paper (deferred). 4 new tests + 1 updated. New Bug pattern **#207**.
+- **PR #56** (`6270479`) `feat(calendar)`: exchange holiday awareness for 2026 from May 1 onwards. Without this, tomorrow morning the bot would have evaluated trail-stops for IFX.DE/RWE.DE/TTE.PA/EDP.LS/NESTE.HE/NOKIA.HE on closed exchanges — exactly reproducing the SPM/VAR orphan incident from 2026-04-29 but on a foreseeable schedule. New `MARKET_HOLIDAYS_2026` dict keyed by market code (US/UK/EU/CH/JP/SG/HK/IN/AU/ZA/AR/NORDIC + country fallbacks FI/NO/SE/DK), each value a `frozenset[date]`. New `_is_exchange_holiday(market, dt)` helper — unknown markets stay open (no regression). Wired into `is_market_open` AND `should_close_for_eod`. 3 new tests covering 2026-05-01 EU closed / UK open and 2026-05-04 inverse. New Bug pattern **#208**. Annual maintenance: when 2027 begins, add `MARKET_HOLIDAYS_2027` (or replace with `holidays` Python package — out of scope here).
 
 ---
 

@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.136.0 — Post-cutover stabilization cluster (4 PRs: orphans + HYBRID drawdown cap + IB real commissions + holiday awareness) — 2026-04-30
+
+Four reactive PRs landed today to address realities surfaced by the post-cutover production cycle. Theme: post-cutover stabilization. Test count: 4,050 dev-loop / 4,057 total (up from 4,021).
+
+**PRs merged:**
+- **PR #53** (`5a96431`) — `fix(exit): no paper close for equity-like symbols when market is shut + queue dedup`. Three bugs in one PR, all flowing from yesterday's SPM/VAR orphan incident:
+  - **Bug A** (`trading_calendar.should_close_for_eod`): fallback branch returned `True` whenever `t >= close_time`, firing EOD_CLOSE every cycle after market close → paper closed at stale price, IB couldn't execute, orphan persisted overnight. Removed the branch. Position now holds overnight, re-evaluated on next open.
+  - **Bug B** (`exit_pipeline.update_position`): trail-stops evaluated on stale ticks even when equity exchange was closed, spuriously firing exits. Added market-hours gate at top: returns `None` when symbol is equity-like AND market is shut. Crypto / futures / forex (24h-ish) keep evaluating.
+  - **Bug C** (`close_queue.append_ib_close_requests`): exit_pipeline queues closes in Yahoo format (`SPM.MI`); reconciler queues orphans in IB format (`SPM`). Dedup-by-symbol treated them as distinct → consumer tried both per cycle, one failed (IB doesn't know `.MI`), one succeeded. Wasted retries + noisy Telegram. New `_normalize_to_ib_symbol` helper in `src/utils/close_queue.py` converts Yahoo → IB via the symbol registry before dedup. Original Yahoo form preserved as `yahoo_symbol`.
+  - 17 new tests across `tests/test_trading_calendar.py`, `tests/test_exit_pipeline.py`, `tests/test_close_queue_normalization.py`. Operational impact: 6 stale items in `ipc_queue/close_ib` (SPM.MI, SPM, VAR.OL, VAR, AAPL, NVDA) drain naturally as each market opens. New Bug pattern: **#205**.
+
+- **PR #54** (`c7492a7`) — `feat(risk): per-portfolio daily_loss_limit overrides`. CARVER-sized portfolios (HYBRID, CARVER, MAX) absorb dollar swings ~50-67% larger per trade than SMART/CONSERVATIVE for equivalent signals. Sharing a single global `-3%` daily-loss cap halted them ~1.5x more often than SMART for the same alpha — entries got blocked, drawdowns couldn't recover, cumulative trade count diverged. Audit (2026-04-30) quantified: HYBRID 53 trades vs SMART's 117 cumulative; today HYBRID 0 ENTERs vs SMART 5 because HYBRID sat on "Daily loss limit (-5.6% <= -3.0%)" all day with literally identical filters.
+  - New `RiskConfig.daily_loss_limit_overrides: dict[str, float]` (production defaults: HYBRID/CARVER/MAX → `-5.0`, others fall back to global `-3.0`).
+  - New `TradingConfig.get_daily_loss_limit_pct(portfolio_name)` helper (case-insensitive lookup with global fallback).
+  - `EntryPipeline._check_daily_loss_limit` reads through the helper; reason text reflects the per-portfolio limit so `/decisions` audits remain readable.
+  - Config 4-file sync: `config.yaml` + `src/config/dataclasses.py` + `src/config/loader.py` + `src/core/trading_config.py`.
+  - 5 new tests in `tests/test_entry_pipeline.py`. New Bug pattern: **#206**.
+
+- **PR #55** (`197db1b`) — `feat(trade-record): use real IB commissions when ib_execution carries them`. Paper-side commission estimates understated real IB charges by ~8x for European stocks (~14% even for US). PR #52 calibrated the european_stocks tier (~72% of the gap closed); residual ~28% comes from per-exchange noise (UK stamp duty, exchange-specific clearing, momentary FX spread) that no estimator can capture cleanly. For trades that actually went through IB, ground truth is on `position.ib_execution.commission` / `exit_commission`.
+  - New `_resolve_recorded_commissions(position, paper_entry, paper_exit)` helper in `src/paper_trading/exit_pipeline.py`. Returns paper estimates when `ib_execution is None`; otherwise uses `ib_execution.commission` / `exit_commission` when present (`is not None` keeps a real `0.0` from being mistaken for "no data"). Used in `exit_position` (full close) at the Trade construction site. Partial exits stay on paper estimates (deferred follow-up).
+  - **Estimator still runs** at decision time (sizing, dynamic breakeven, profit/fee filter, backtests).
+  - **`portfolio.total_commissions` and `portfolio.cash` continue tracking paper estimates** for cash management consistency. Trade record = historical truth; accumulator = paper operating budget. `/metrics IB` reads trade fields directly so its numbers get more accurate immediately. `/status`'s equity-derived realised reads the paper accumulator so its breakdown stays self-consistent.
+  - 4 new tests + 1 updated (PR #51's `test_total_commissions_no_double_count_on_ib_exit` now asserts accumulator delta against the paper estimate computed via `calculate_commission` rather than `trade.exit_commission`). New Bug pattern: **#207**.
+
+- **PR #56** (`6270479`) — `feat(calendar): exchange holiday awareness (2026 — May 1 onwards)`. Without holiday handling the bot would (a) try to evaluate trail-stops against stale ticks for closed exchanges and (b) issue IB orders that the exchange refuses, creating orphans — same pattern as the SPM/VAR incident on 2026-04-29 but predictable in advance. Tomorrow (Friday 2026-05-01) is Labour Day across most of Europe (Frankfurt, Paris, Milan, Madrid, Helsinki, Oslo, Lisbon).
+  - New `MARKET_HOLIDAYS_2026` dict in `src/calendar/trading_calendar.py` keyed by market code from `MARKET_HOURS` (US/UK/EU/CH/JP/SG/HK/IN/AU/ZA/AR/NORDIC + country fallbacks FI/NO/SE/DK). Each value is a `frozenset[date]` of full-day closures.
+  - Coverage: 2026-05-01 + remaining 2026 fixed-date holidays per market (US Memorial/Juneteenth/July4/Labor/Thanksgiving/Christmas, UK 3 bank holidays + Christmas + Boxing observed, Tokyo Greenery/Children's/Mountain/Marine/Culture/Labour Thanksgiving, HKEX Buddha's Birthday/SAR Day/National Day, Swiss Ascension/Whit Monday, Nordic Ascension/Midsummer).
+  - New `_is_exchange_holiday(market, dt)` helper. Wired into `is_market_open` (returns `False`) and `should_close_for_eod` (returns `(False, "Holiday (MARKET)")` so EOD does NOT fire — position holds across the holiday).
+  - 3 new tests. URGENT — covers tomorrow's Labour Day. Maintenance note: when 2027 arrives, add `MARKET_HOLIDAYS_2027` (or replace with `holidays` Python package). New Bug pattern: **#208**.
+
+**New bug prevention entries:** #205 (trade-on-closed-exchange creates IB orphans — three sub-bugs unified), #206 (per-portfolio circuit-breaker calibration when sizing strategy diverges), #207 (estimator-vs-truth split: paper estimate at decision time, real value at record time, accumulator consistency separately), #208 (calendar correctness must include exchange holidays, not just hours/weekends).
+
+---
+
 ## v3.135.2 — cbot_grain auto-roll fix (Bug #4) + IB nightly pause disabled — 2026-04-29
 
 Follow-up to the 2026-04-28 stabilization day. PR #46 (commit `458ef13`) lands two

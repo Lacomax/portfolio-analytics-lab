@@ -1,10 +1,10 @@
-# Trading Bot v3.135.2
+# Trading Bot v3.136.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 3792+](https://img.shields.io/badge/tests-3792%2B%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 4050+](https://img.shields.io/badge/tests-4050%2B%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -21,7 +21,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **SQLite Trade Database** - `data/trading.db` authoritative since v3.135.0 (DB cutover 2026-04-27); legacy JSON dual-write shadow preserved for Phase 3 removal
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%; single source = `pyproject.toml`)
-- **3,988 Tests** - 100% pass rate (+ 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
+- **4,057 Tests** - 100% pass rate (4,050 dev-loop + 7 slow-deselected; + 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -232,10 +232,10 @@ TELEGRAM_CHAT_ID=000000000
 # Install dev dependencies first
 pip install -r requirements-dev.txt
 
-# Dev loop (~3,981 tests, ~50s, skips @pytest.mark.slow)
+# Dev loop (~4,050 tests, ~50s, skips @pytest.mark.slow)
 pytest
 
-# Full suite including slow tests (3,988 total)
+# Full suite including slow tests (4,057 total)
 pytest -m ""
 
 # Parallel execution
@@ -268,7 +268,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 203 recurring bug patterns (incl. #203 cbot_grain roll_days must cover IB first-notice-day liquidation; #198 IB cold-start race — 5-retry budget exhausted before TWS API ready; #202 cutover migration gap — DB-first load of empty trades_history wipes JSON shadow; auto-backup prevented data loss) |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 208 recurring bug patterns (incl. #205 trading-on-closed-exchange creates IB orphans — three sub-bugs unified: calendar `t >= close_time` fallback + trail-stops on stale post-close ticks + queue dedup mixing Yahoo+IB symbols; #206 per-portfolio `daily_loss_limit` overrides for CARVER-sized portfolios; #207 estimator-vs-truth split — paper estimate at decision time, real IB commission at record time, accumulator stays paper for cash consistency; #208 calendar correctness must include exchange holidays, not just hours/weekends) |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -292,6 +292,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.136.0** (2026-04-30): Post-cutover stabilization cluster (4 PRs). PR #53: three sub-bugs unified (calendar EOD fallback, trail-stops on stale ticks, queue dedup mixing Yahoo+IB) — IB orphans root-caused, 17 new tests. PR #54: per-portfolio `daily_loss_limit_overrides` (HYBRID/CARVER/MAX → -5.0%, others -3.0%) so CARVER-sized swings stop tripping the SMART-calibrated cap, 5 new tests. PR #55: real IB commissions on Trade record when `ib_execution` available; estimator stays for decision time + accumulator stays paper for cash consistency, 4 new tests + 1 updated. PR #56: `MARKET_HOLIDAYS_2026` table covering 12 markets — URGENT for Friday 2026-05-01 Labour Day across EU, 3 new tests. New Bug patterns #205-#208. 4,050 dev-loop / 4,057 total tests.
 - **v3.135.2** (2026-04-29): cbot_grain auto-roll fix (Bug #4 from stabilization day, PR #46) — `roll_days` 15→25 for ZC-FUT/ZW-FUT/ZS-FUT covers IB's first-notice-day liquidation window (~5-7 days before first notice). IB nightly pause (04-07 CET API disconnect) DISABLED — connector-side cooldowns (10-min backoff + 5-min Error 1100) handle the TWS reset window. New Bug pattern #203. 6 new tests.
 - **v3.135.1** (2026-04-28): V4-DB stabilization day — 5 latent bugs fixed (PRs #39/#41/#42/#43/#44) after cutover activated the DB path in production. Bugs: IB cold-start race (#198), PositionRow nullable coercion (#199), main() DB wiring gap (#200), event-source aggregate-only write (#201), JSON shadow trades wipe from cutover migration gap (#202). 2 data-loss incidents recovered from auto-backup. Phase 3a T+7 reset to 2026-04-28. ~21 new tests.
 - **v3.135.0** (2026-04-24): V4-DB Phase 2 — paper_trader_v4, Telegram, dashboard, CLI now read/write `data/trading.db`. Cutover script (`scripts/cutover_v4db.py`) + hot backup (`scripts/backup_trading_db.py`) + daily watchdog hook at 02:00. Bug #194 structurally fixed (`_validate_portfolio_integrity` raises `ValueError` instead of silently clipping cash). Telegram `_db_helpers.py` extracted (PR #36). ~130 new tests.

@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **203 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **208 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -272,10 +272,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-24**: v3.135.0 — V4-DB Phase 2: paper_trader_v4, Telegram, dashboard, CLI now use `data/trading.db` (DB-authoritative). `scripts/cutover_v4db.py` + `scripts/backup_trading_db.py` + watchdog daily backup hook. Bug #194 structurally fixed (`_validate_portfolio_integrity` raises `ValueError` instead of silently clipping cash). `src/telegram/_db_helpers.py` extracted. ~130 new tests. DB cutover ran 2026-04-27 (drift=0 across 5 portfolios).
 **2026-04-28**: v3.135.1 — V4-DB stabilization day: 5 latent bugs fixed (PRs #39/#41/#42/#43/#44) after cutover activated the DB path and exposed a cascade. Two data-loss incidents recovered from auto-backup. Phase 3a T+7 clock reset to 2026-04-28. ~21 new tests.
-**2026-04-29**: v3.135.2 — cbot_grain auto-roll fix (Bug #4 from stabilization day, PR #46): `roll_days` 15→25 for ZC-FUT/ZW-FUT/ZS-FUT to cover IB's first-notice-day liquidation window (was triggering TWS delivery modal before the bot's roll fired). IB nightly pause (04-07 CET API disconnect) DISABLED — connector-side cooldowns (10-min backoff + 5-min Error 1100) handle the TWS reset window without proactive disconnects. 6 new tests. New Bug #203.
-**Bug prevention**: #203 (physical-deliverable futures roll_days must cover first-notice-day liquidation, not just expiry — IB liquidates ~5-7 days before first notice day). #202 (cutover migration gap + DB-first load writes empty trade list back to JSON shadow, wiping 363 trades — fix: JSON fallback when DB.trades empty; auto-backup saved recovery). #198 (IB cold-start race — 5-retry budget exhausted before TWS API ready; fix: exponential backoff 10-min budget).
+**2026-04-29**: v3.135.2 — cbot_grain auto-roll fix (Bug #4 from stabilization day, PR #46): `roll_days` 15→25 for ZC-FUT/ZW-FUT/ZS-FUT to cover IB's first-notice-day liquidation window. IB nightly pause (04-07 CET API disconnect) DISABLED — connector-side cooldowns handle the TWS reset window. 6 new tests. New Bug #203.
+**2026-04-30**: v3.136.0 — Post-cutover stabilization cluster (4 PRs). PR #53 (`fix(exit)`): three sub-bugs unified — calendar `t >= close_time` fallback, trail-stops on stale post-close ticks, queue dedup mixing Yahoo+IB symbol formats — all source IB orphans (Bug #205). PR #54 (`feat(risk)`): per-portfolio `daily_loss_limit_overrides` (HYBRID/CARVER/MAX → -5.0%, others -3.0%); CARVER-sized swings tripped global -3% cap ~1.5x more often than SMART for identical filters (Bug #206). PR #55 (`feat(trade-record)`): real IB commissions on Trade record when `ib_execution` carries them; estimator stays for decision time + accumulator stays paper for cash consistency (Bug #207). PR #56 (`feat(calendar)`): `MARKET_HOLIDAYS_2026` table + `_is_exchange_holiday` covers 12 markets — URGENT for tomorrow's Labour Day (Bug #208). 4,050 dev-loop / 4,057 total tests. New bugs #205-#208.
+**Bug prevention**: #208 (exchange holidays must be modelled — hours + weekends are insufficient). #207 (estimator at decision time, real value at record time, accumulator stays consistent — three cost surfaces). #206 (per-portfolio circuit-breaker calibration when sizing strategy diverges — global threshold becomes covert filter). #205 (trading-on-closed-exchange creates orphans — calendar gate, trail-evaluation gate, queue identity normalisation).
 
 ---
 
@@ -374,7 +374,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 ---
 
-## Bug Prevention (Top 15 — full 203-item guide in `docs/BUG_PREVENTION.md`)
+## Bug Prevention (Top 15 — full 208-item guide in `docs/BUG_PREVENTION.md`)
 
 1. **Config sync (2 files)**: config.yaml + src/config/dataclasses.py. Loader bridges; trading_config re-imports (v3.132.5).
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info
