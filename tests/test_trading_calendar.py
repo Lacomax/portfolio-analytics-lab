@@ -226,6 +226,56 @@ class TestShouldCloseForEod:
             should_close, _reason = calendar.should_close_for_eod("ZC-FUT")
             assert should_close is False
 
+    # --- After-close behaviour (incident 2026-04-29) ---
+
+    @freeze_time("2026-04-29 17:00:00")  # 19:00 CET — Milan closed at 17:30 CET
+    def test_milan_after_close_does_not_force_eod(self, calendar):
+        """Once a daytime exchange has CLOSED, ``should_close_for_eod`` must
+        NOT return ``True`` — the EOD window already passed and the position
+        will be held overnight. The previous ``t >= close_time`` branch
+        eagerly fired ``EOD_CLOSE`` after Milan closed, paper went through,
+        IB couldn't execute (exchange shut), and the IB orphan persisted.
+        See incident 2026-04-29.
+        """
+        from unittest.mock import patch
+
+        with patch("src.calendar.trading_calendar.get_market_for_symbol", return_value="EU"):
+            should_close, reason = calendar.should_close_for_eod("SPM.MI")
+        assert should_close is False, (
+            f"After-close EOD must NOT fire (got reason={reason!r}). "
+            f"That is what produced the SPM/VAR orphans on 2026-04-29."
+        )
+
+    @freeze_time("2026-04-29 14:55:00")  # 16:55 CET — EU closes 17:30 CET
+    def test_eu_within_eod_window_still_fires(self, calendar):
+        """The legitimate pre-close EOD window must keep firing — only the
+        ``t >= close_time`` branch is wrong, not the pre-close window."""
+        from unittest.mock import patch
+
+        with patch("src.calendar.trading_calendar.get_market_for_symbol", return_value="EU"):
+            should_close, _ = calendar.should_close_for_eod("SPM.MI", minutes_before_close=45)
+        # 16:55 CET is 35 min before 17:30 close → inside 45-min window
+        assert should_close is True
+
+    @freeze_time("2026-04-29 16:00:00")  # 18:00 CET — Milan closed since 17:30
+    def test_eu_after_close_us_still_open(self, calendar):
+        """At 16:00 UTC = 12:00 ET, NYSE is mid-session (hours from close).
+        Milan has been closed 30 min. After fix, NEITHER should fire EOD."""
+        from unittest.mock import patch
+
+        # NYSE: 12:00 ET, close at 16:00 ET → 4h before close, well outside
+        # 30-min EOD window; should be False (regression guard).
+        with patch("src.calendar.trading_calendar.get_market_for_symbol", return_value="US"):
+            should_close_us, _ = calendar.should_close_for_eod("AAPL")
+        assert should_close_us is False
+
+        # Milan: closed at 17:30 CET = 15:30 UTC; at 16:00 UTC the exchange
+        # has been shut for 30 min. EOD window already passed; should be
+        # False (the bug branch must not fire).
+        with patch("src.calendar.trading_calendar.get_market_for_symbol", return_value="EU"):
+            should_close_eu, _ = calendar.should_close_for_eod("SPM.MI")
+        assert should_close_eu is False
+
 
 # =============================================================================
 # TradingCalendar.is_fomc_day

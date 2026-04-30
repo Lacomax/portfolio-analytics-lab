@@ -853,9 +853,11 @@ class TradingCalendar:
         if eod_start <= t < close_time:
             return True, f"{market} closes {_format_close_time()}"
 
-        # Also close if market already closed (position somehow still open)
-        if t >= close_time:
-            return True, f"Market closed ({market})"
+        # NOTE: do NOT fire EOD once ``t >= close_time``. Exchange is shut, so
+        # paper would close at a stale price while IB cannot execute (orphan
+        # IB position). Either the EOD window above already triggered the
+        # close, or we hold overnight and re-evaluate on next open.
+        # See incident 2026-04-29 (SPM/VAR orphans).
 
         return False, "Market open"
 
