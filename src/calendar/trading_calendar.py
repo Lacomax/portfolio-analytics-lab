@@ -60,6 +60,163 @@ TWN = ZoneInfo("Asia/Taipei")  # Taiwan (UTC+8)
 USER_TZ = ZoneInfo("Europe/Berlin")
 
 
+# Exchange holiday sets — keyed by market code from MARKET_HOURS.
+# Each value is a frozenset of ``datetime.date`` representing days the
+# exchange is fully closed. Built from public 2026 calendars; revisit
+# annually. Used by ``TradingCalendar.is_market_open`` and
+# ``should_close_for_eod`` to defer paper exits when the underlying
+# exchange is shut. Without this lookup the bot evaluates the trail-stop
+# against a stale tick and creates IB orphans (incident 2026-04-29).
+#
+# Limited to 2026 holidays from May onwards; earlier dates already past
+# at the time of authoring (2026-04-30) and aren't worth populating.
+# When 2027 rolls around add a new dict — do not reuse 2026 keys.
+from datetime import date as _date  # noqa: E402
+
+MARKET_HOLIDAYS_2026: dict[str, frozenset[_date]] = {
+    "US": frozenset(
+        {
+            _date(2026, 5, 25),  # Memorial Day
+            _date(2026, 6, 19),  # Juneteenth
+            _date(2026, 7, 3),  # Independence Day (observed; 4th is Saturday)
+            _date(2026, 9, 7),  # Labor Day
+            _date(2026, 11, 26),  # Thanksgiving
+            _date(2026, 12, 25),  # Christmas
+        }
+    ),
+    "UK": frozenset(
+        {
+            _date(2026, 5, 4),  # Early May Bank Holiday
+            _date(2026, 5, 25),  # Spring Bank Holiday
+            _date(2026, 8, 31),  # Summer Bank Holiday
+            _date(2026, 12, 25),  # Christmas
+            _date(2026, 12, 28),  # Boxing Day (observed; 26 is Saturday)
+        }
+    ),
+    "EU": frozenset(  # Euronext Paris/Amsterdam/Milan/Madrid + Frankfurt + Lisbon
+        {
+            _date(2026, 5, 1),  # Labour Day — TOMORROW for the bot
+            _date(2026, 12, 24),  # Christmas Eve
+            _date(2026, 12, 25),  # Christmas Day
+            _date(2026, 12, 31),  # NYE
+        }
+    ),
+    "CH": frozenset(  # Switzerland (SIX)
+        {
+            _date(2026, 5, 1),  # Labour Day
+            _date(2026, 5, 14),  # Ascension
+            _date(2026, 5, 25),  # Whit Monday
+            _date(2026, 12, 24),
+            _date(2026, 12, 25),
+            _date(2026, 12, 31),
+        }
+    ),
+    "NORDIC": frozenset(  # Helsinki / Oslo / Stockholm / Copenhagen
+        {
+            _date(2026, 5, 1),  # Labour Day
+            _date(2026, 5, 14),  # Ascension Day
+            _date(2026, 6, 19),  # Midsummer Eve
+            _date(2026, 12, 24),
+            _date(2026, 12, 25),
+            _date(2026, 12, 31),
+        }
+    ),
+    "JP": frozenset(
+        {
+            _date(2026, 5, 4),  # Greenery Day
+            _date(2026, 5, 5),  # Children's Day
+            _date(2026, 7, 20),  # Marine Day
+            _date(2026, 8, 11),  # Mountain Day
+            _date(2026, 9, 21),  # Respect for the Aged
+            _date(2026, 9, 22),  # Autumn Equinox
+            _date(2026, 11, 3),  # Culture Day
+            _date(2026, 11, 23),  # Labour Thanksgiving
+            _date(2026, 12, 31),
+        }
+    ),
+    "SG": frozenset(
+        {
+            _date(2026, 5, 1),  # Labour Day
+            _date(2026, 5, 28),  # Vesak Day
+            _date(2026, 8, 9),  # National Day (Sunday in 2026)
+            _date(2026, 11, 8),  # Deepavali
+            _date(2026, 12, 25),
+        }
+    ),
+    "HK": frozenset(
+        {
+            _date(2026, 5, 1),  # Labour Day
+            _date(2026, 5, 25),  # Buddha's Birthday
+            _date(2026, 7, 1),  # SAR Establishment Day
+            _date(2026, 10, 1),  # National Day
+            _date(2026, 12, 24),
+            _date(2026, 12, 25),
+        }
+    ),
+    "IN": frozenset(
+        {
+            _date(2026, 5, 1),  # Maharashtra Day
+            _date(2026, 8, 15),  # Independence Day (Saturday)
+            _date(2026, 10, 2),  # Gandhi Jayanti
+            _date(2026, 11, 8),  # Diwali
+            _date(2026, 12, 25),
+        }
+    ),
+    "AU": frozenset(
+        {
+            _date(2026, 6, 8),  # King's Birthday
+            _date(2026, 12, 25),
+            _date(2026, 12, 28),  # Boxing Day (observed)
+        }
+    ),
+    "ZA": frozenset(
+        {
+            _date(2026, 5, 1),  # Workers' Day
+            _date(2026, 6, 16),  # Youth Day
+            _date(2026, 8, 10),  # National Women's Day (observed)
+            _date(2026, 9, 24),  # Heritage Day
+            _date(2026, 12, 16),
+            _date(2026, 12, 25),
+        }
+    ),
+    "AR": frozenset(
+        {
+            _date(2026, 5, 1),  # Día del Trabajador
+            _date(2026, 5, 25),  # Revolution Day
+            _date(2026, 6, 20),  # Flag Day
+            _date(2026, 7, 9),  # Independence Day
+            _date(2026, 12, 25),
+        }
+    ),
+    # Markets sharing CET / Euronext closing days
+    "FI": frozenset(
+        {_date(2026, 5, 1), _date(2026, 12, 24), _date(2026, 12, 25), _date(2026, 12, 31)}
+    ),
+    "NO": frozenset(
+        {_date(2026, 5, 1), _date(2026, 12, 24), _date(2026, 12, 25), _date(2026, 12, 31)}
+    ),
+    "SE": frozenset(
+        {_date(2026, 5, 1), _date(2026, 12, 24), _date(2026, 12, 25), _date(2026, 12, 31)}
+    ),
+    "DK": frozenset(
+        {_date(2026, 5, 1), _date(2026, 12, 24), _date(2026, 12, 25), _date(2026, 12, 31)}
+    ),
+}
+
+
+def _is_exchange_holiday(market: str, dt: datetime) -> bool:
+    """True if the given market is on a public holiday for the given date.
+
+    Falls back to ``False`` (assume open) for any market not listed —
+    behaviour identical to pre-holiday-aware code so unknown markets do
+    not regress. Crypto is filtered upstream.
+    """
+    holiday_set = MARKET_HOLIDAYS_2026.get(market)
+    if not holiday_set:
+        return False
+    return dt.date() in holiday_set
+
+
 @dataclass
 class TradingWindow:
     """Result of trading window check"""
@@ -651,6 +808,13 @@ class TradingCalendar:
                 dt = dt.replace(tzinfo=tz)
             now = dt.astimezone(tz)
 
+        # Public holidays — exchange shut all day. Checked AFTER converting to
+        # the market's local tz so a holiday in the EU is correctly flagged
+        # even when the bot is running on UTC. See incident 2026-04-29 (paper
+        # closing on stale ticks creates IB orphans).
+        if _is_exchange_holiday(market, now):
+            return False
+
         t = now.time()
         weekday = now.weekday()  # 0=Monday ... 6=Sunday
 
@@ -804,6 +968,12 @@ class TradingCalendar:
 
         # Get current time in market timezone
         now = datetime.now(tz)
+
+        # Public holidays — exchange shut all day. Don't fire EOD_CLOSE; the
+        # position will be re-evaluated on next open within the legitimate
+        # pre-close window. See incident 2026-04-29.
+        if _is_exchange_holiday(market, now):
+            return False, f"Holiday ({market})"
 
         # Weekend: daytime markets (stocks, CFDs) should close;
         # overnight markets (CME, FOREX) remain open on Friday evening
