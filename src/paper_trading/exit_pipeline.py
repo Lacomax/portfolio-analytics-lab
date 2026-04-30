@@ -707,6 +707,16 @@ class ExitPipeline:
             AssetClass.FUTURES,
             AssetClass.FOREX,
         )
+
+        # Market-hours gate (incident 2026-04-29):
+        # If the equity exchange is currently CLOSED, do not evaluate any exit.
+        # Trail-stops and stop-losses based on the last (stale) price would
+        # otherwise fire and close paper at a price IB cannot execute on a
+        # shut exchange — creating an orphan IB position. Position holds
+        # overnight; exits are re-evaluated on the next open with fresh ticks.
+        if not _eod_exempt_for_close and self.calendar and not self.calendar.is_market_open(symbol):
+            return None, None
+
         if not _eod_exempt_for_close:
             # Check if we should hold overnight instead of EOD close
             should_hold = self._should_hold_overnight(symbol, position)

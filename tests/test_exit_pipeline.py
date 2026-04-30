@@ -921,6 +921,81 @@ class TestUpdatePosition:
         if reason is not None:
             assert "EOD" not in reason
 
+    def test_no_trailing_stop_after_market_close_for_equity(self):
+        """Stale-price trailing stops must NOT fire after the equity exchange
+        closes — even if the price (last bar) is below the trail level. The
+        2026-04-29 incident: VAR.OL trailing-stop fired at 18:45 CET (Oslo
+        closed at 16:30), paper closed at the stale price, IB couldn't
+        execute, position became orphan. Position is held overnight; trail
+        is re-evaluated when the market re-opens with live ticks.
+        """
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(
+            symbol="VAR.OL",
+            entry_price=46.0,
+            current_price=44.0,  # Stale tick below trail
+            trailing_stop=45.0,  # Trail level — would fire if evaluated
+        )
+        portfolio.positions["VAR.OL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        # Calendar says: market is closed
+        pipeline.calendar.is_market_open = MagicMock(return_value=False)
+        pipeline.calendar.should_close_for_eod.return_value = (False, "")
+
+        reason, price = pipeline.update_position("carver", "VAR.OL", pos, 44.0)
+
+        # Trail must NOT fire while market is closed. Position stays open.
+        assert reason is None, (
+            f"Trail-stop fired at stale price post-close (reason={reason!r}). "
+            f"This produces IB orphans because IB cannot execute on a closed "
+            f"exchange. Should be deferred to next open."
+        )
+
+    def test_trailing_stop_still_fires_when_market_open(self):
+        """Regression guard: when market IS open, trailing-stop logic must
+        continue to fire normally. Only the closed-market path is gated."""
+        portfolio = _make_portfolio("CARVER", 10000.0)
+        pos = _make_position(
+            symbol="VAR.OL",
+            entry_price=46.0,
+            current_price=44.0,
+            stop_loss=45.0,  # Stop-loss level — clearly hit
+            trailing_stop=45.0,
+        )
+        portfolio.positions["VAR.OL"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"carver": portfolio})
+        pipeline.calendar.is_market_open = MagicMock(return_value=True)
+        pipeline.calendar.should_close_for_eod.return_value = (False, "")
+
+        reason, price = pipeline.update_position("carver", "VAR.OL", pos, 44.0)
+
+        # Some exit reason should be returned (STOP_LOSS or TRAILING_STOP).
+        assert reason is not None
+
+    def test_crypto_exits_unaffected_by_market_hours(self):
+        """24/7 crypto must NOT be affected by the new market-hours gate."""
+        portfolio = _make_portfolio("MAX", 10000.0)
+        pos = _make_position(
+            symbol="BTC-USD",
+            entry_price=60000.0,
+            current_price=58000.0,
+            stop_loss=59000.0,
+            trailing_stop=59000.0,
+        )
+        portfolio.positions["BTC-USD"] = pos
+
+        pipeline = _make_exit_pipeline(portfolios={"max": portfolio})
+        # Even if calendar said market is "closed", crypto runs 24/7.
+        pipeline.calendar.is_market_open = MagicMock(return_value=False)
+        pipeline.calendar.should_close_for_eod.return_value = (False, "")
+
+        reason, price = pipeline.update_position("max", "BTC-USD", pos, 58000.0)
+
+        # Crypto must still evaluate exits regardless of calendar state.
+        assert reason is not None
+
     def test_stop_loss_hit_returns_exit(self):
         """When price drops below stop, evaluate_exit returns STOP_LOSS."""
         portfolio = _make_portfolio("SMART")
@@ -1349,19 +1424,19 @@ class TestCfdEodClose:
         portfolio.positions["IBUS500-CFD"] = pos
 
         pipeline = _make_exit_pipeline(portfolios={"hybrid": portfolio})
-        # Market is closed — signal-aware reset should NOT run
+        # Market is closed — entire exit evaluation must be deferred for CFDs
+        # too (incident 2026-04-29: CFDs follow underlying exchange hours;
+        # closing on a stale tick produces an IB orphan that can't execute).
         pipeline.calendar.is_market_open.return_value = False
-
-        # If trailing stop is hit, the signal-aware check should see market_open=False
-        # and NOT attempt a reset (the exit should proceed)
         pipeline.calendar.should_close_for_eod.return_value = (False, "")
         pipeline.calendar.is_friday_close_window.return_value = (False, "")
 
         reason, price = pipeline.update_position("hybrid", "IBUS500-CFD", pos, 4975.0)
 
-        # With price below stop, should get TRAILING_STOP exit
-        assert reason is not None
-        assert "STOP" in reason
+        # With market closed, exit is deferred regardless of trail-stop hit.
+        # Signal-aware reset is also skipped (no reset attempt on closed market).
+        # Position will be re-evaluated when the underlying market re-opens.
+        assert reason is None
 
 
 class TestCloseRequestsTOCTOU:

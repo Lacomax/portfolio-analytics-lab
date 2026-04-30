@@ -73,11 +73,40 @@ def _migrate(legacy_path: Path, key: str) -> None:
         logger.debug("Could not remove %s after migration: %s", legacy_path, e)
 
 
+def _normalize_to_ib_symbol(symbol: str) -> tuple[str, str | None]:
+    """Convert a possibly-Yahoo-format symbol to its IB contract symbol.
+
+    Returns ``(ib_symbol, yahoo_symbol_or_None)``. If the input is already
+    in IB format (or unknown to the registry), the second element is
+    ``None`` and the input is returned unchanged.
+
+    This is what closes the SPM.MI / SPM dedup gap from incident
+    2026-04-29: ``exit_pipeline`` queues in Yahoo format (``"SPM.MI"``)
+    while the reconciler queues in IB format (``"SPM"``). Without
+    normalisation the queue accumulates duplicates that fail one path
+    (Yahoo) and succeed the other (IB), creating retry noise.
+    """
+    if not symbol:
+        return symbol, None
+    try:
+        from src.core.symbol_registry import get as _get_reg
+    except ImportError:
+        return symbol, None
+    entry = _get_reg(symbol)
+    if entry and entry.ib_symbol and entry.ib_symbol != symbol:
+        return entry.ib_symbol, symbol
+    return symbol, None
+
+
 def _append(key: str, legacy_path: Path, requests: list[dict[str, Any]]) -> None:
     """Atomically append requests to the given key (dedup by ``symbol``).
 
     Dedup matches the legacy behavior documented in bug #190: if a symbol
     is already queued, skip the new entry instead of adding a duplicate.
+
+    For the IB queue (``key == _KEY_IB``), inbound symbols are normalised
+    to IB-contract format before dedup so Yahoo-format and IB-format
+    requests for the same underlying do not coexist.
     """
     if not requests:
         return
@@ -87,9 +116,15 @@ def _append(key: str, legacy_path: Path, requests: list[dict[str, Any]]) -> None
         existing_symbols = {r.get("symbol") for r in items if isinstance(r, dict)}
         for req in requests:
             sym = req.get("symbol")
+            entry = req
+            if key == _KEY_IB and sym:
+                ib_sym, yahoo_sym = _normalize_to_ib_symbol(sym)
+                if ib_sym != sym:
+                    entry = {**req, "symbol": ib_sym, "yahoo_symbol": yahoo_sym}
+                    sym = ib_sym
             if sym and sym in existing_symbols:
                 continue
-            items.append(req)
+            items.append(entry)
             if sym:
                 existing_symbols.add(sym)
 
