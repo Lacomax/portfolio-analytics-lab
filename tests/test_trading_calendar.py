@@ -257,6 +257,54 @@ class TestShouldCloseForEod:
         # 16:55 CET is 35 min before 17:30 close → inside 45-min window
         assert should_close is True
 
+    # --- Exchange holidays (incident-prep 2026-05-01) ---
+
+    @freeze_time("2026-05-01 09:00:00")  # 11:00 CET, regular EU trading hours
+    def test_may_1_eu_markets_closed(self, calendar):
+        """May 1 (Labour Day) is a holiday in all major Eurozone exchanges.
+        ``should_close_for_eod`` must return False (the bot must not eagerly
+        close paper at a stale price like SPM/VAR did on 2026-04-29) AND
+        ``is_market_open`` must return False so the trail-stop gate from
+        PR #53 short-circuits exit evaluation."""
+        from unittest.mock import patch
+
+        markets = ["EU"]
+        for market in markets:
+            with patch("src.calendar.trading_calendar.get_market_for_symbol", return_value=market):
+                # is_market_open must return False on the holiday
+                assert calendar.is_market_open("SPM.MI") is False, (
+                    f"{market} should be CLOSED on 2026-05-01 (Labour Day)"
+                )
+                # should_close_for_eod must NOT fire (we want to hold over the
+                # holiday, not close at stale prices)
+                should_close, _ = calendar.should_close_for_eod("SPM.MI")
+                assert should_close is False, (
+                    f"{market} should_close_for_eod must be False on holiday "
+                    f"(otherwise paper closes at stale price -> IB orphan)"
+                )
+
+    @freeze_time("2026-05-01 09:00:00")  # 11:00 CET / 04:00 ET / 20:00 JST
+    def test_may_1_uk_us_jp_still_open(self, calendar):
+        """May 1 is NOT a UK / US / Japan holiday — those exchanges open
+        normally. UK Early May Bank Holiday is Mon May 4 (different day).
+        Regression guard: holiday handling must be per-market, not global."""
+        from unittest.mock import patch
+
+        # UK at 11:00 CET = 10:00 BST → London open (8:00-16:30 BST)
+        with patch("src.calendar.trading_calendar.get_market_for_symbol", return_value="UK"):
+            assert calendar.is_market_open("BARC.L") is True
+
+    @freeze_time("2026-05-04 09:00:00")  # 10:00 BST — UK Early May Bank Holiday
+    def test_may_4_uk_closed_eu_open(self, calendar):
+        """Mon May 4, 2026 is UK's Early May Bank Holiday. EU markets are
+        open that day (their Labour Day was Friday)."""
+        from unittest.mock import patch
+
+        with patch("src.calendar.trading_calendar.get_market_for_symbol", return_value="UK"):
+            assert calendar.is_market_open("BARC.L") is False
+        with patch("src.calendar.trading_calendar.get_market_for_symbol", return_value="EU"):
+            assert calendar.is_market_open("SPM.MI") is True
+
     @freeze_time("2026-04-29 16:00:00")  # 18:00 CET — Milan closed since 17:30
     def test_eu_after_close_us_still_open(self, calendar):
         """At 16:00 UTC = 12:00 ET, NYSE is mid-session (hours from close).
