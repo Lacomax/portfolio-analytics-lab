@@ -284,6 +284,23 @@ class TradingConfig:
         """Get executor type for portfolio. Returns 'paper', 'ib', or 'both'."""
         return self._portfolio_executors.get(portfolio_name.upper(), "paper")
 
+    def get_daily_loss_limit_pct(self, portfolio_name: str) -> float:
+        """Daily-loss circuit-breaker threshold for a given portfolio.
+
+        Returns the per-portfolio override from
+        ``risk.daily_loss_limit_overrides`` if present, else the global
+        default ``risk.daily_loss_limit_pct``.
+
+        Looser limits for HYBRID/CARVER/MAX (which use CARVER ATR sizing
+        and therefore absorb proportionally larger dollar swings) prevent
+        the circuit breaker from halting them ~1.5x more often than
+        SMART for equivalent alpha. See audit 2026-04-30.
+        """
+        override = self.risk.daily_loss_limit_overrides.get(portfolio_name.upper())
+        if override is not None:
+            return float(override)
+        return float(self.risk.daily_loss_limit_pct)
+
     def get_entry_thresholds(self, portfolio: str) -> EntryThresholds:
         """Get entry thresholds for a specific portfolio."""
         mapping = {
@@ -659,11 +676,14 @@ class TradingConfig:
         # Risk
         risk_raw = raw.get("risk", {})
         entry_raw = raw.get("entry", {})
+        raw_dl_overrides = risk_raw.get("daily_loss_limit_overrides", {}) or {}
+        dl_overrides = {str(k).upper(): float(v) for k, v in raw_dl_overrides.items()}
         risk_cfg = RiskConfig(
             min_risk_reward=entry_raw.get("min_risk_reward", 1.2),
             min_efficiency_ratio=entry_raw.get("min_efficiency_ratio", 0.2),
             correlation_threshold_stock=risk_raw.get("correlation_threshold_stock", 0.70),
             daily_loss_limit_pct=risk_raw.get("daily_loss_limit_pct", -3.0),
+            daily_loss_limit_overrides=dl_overrides,
             emergency_drawdown_pct=risk_raw.get("emergency_drawdown_pct", 10.0),
             min_correlation_data_points=risk_raw.get("min_correlation_data_points", 20),
             min_correlation_combined=risk_raw.get("min_correlation_combined", 10),

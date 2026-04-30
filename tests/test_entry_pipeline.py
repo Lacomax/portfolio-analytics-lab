@@ -491,6 +491,90 @@ class TestCheckDailyLossLimit:
 
 
 # =============================================================================
+# TestCheckDailyLossLimitPerPortfolio
+# =============================================================================
+
+
+class TestCheckDailyLossLimitPerPortfolio:
+    """Per-portfolio overrides for the daily-loss circuit breaker.
+
+    Background (audit 2026-04-30): HYBRID's CARVER sizing produces dollar
+    losses ~50-67% larger per trade than SMART's traditional sizing for
+    equivalent signals. Sharing a single global -3% daily limit means
+    HYBRID hits the circuit breaker ~1.5× as often as SMART for the same
+    underlying alpha — entries get halted, drawdown can't recover, and
+    cumulative trade count diverges (HYB=53 vs SMT=117 historically).
+
+    Looser per-portfolio limits let larger-sized portfolios (HYB, MAX,
+    CARVER) absorb their proportional volatility without spurious halts.
+    """
+
+    @freeze_time(FROZEN_TIME)
+    def test_hybrid_at_minus_4_pct_allowed(self):
+        """HYBRID with override at -5% must allow a -4% daily loss."""
+        pipeline = _make_pipeline()
+        portfolio = Portfolio("HYBRID", initial_capital=10000.0)
+        portfolio.day_start_equity = 10000.0
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
+        portfolio.cash = 9600.0  # -4% — would trip the global -3% but not HYBRID's -5%
+        ok, _ = pipeline._check_daily_loss_limit(portfolio)
+        assert ok is True
+
+    @freeze_time(FROZEN_TIME)
+    def test_hybrid_at_minus_5_pct_blocked(self):
+        """HYBRID at exactly -5% (its override) must be blocked."""
+        pipeline = _make_pipeline()
+        portfolio = Portfolio("HYBRID", initial_capital=10000.0)
+        portfolio.day_start_equity = 10000.0
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
+        portfolio.cash = 9500.0  # exactly -5%
+        ok, reason = pipeline._check_daily_loss_limit(portfolio)
+        assert ok is False
+        assert "Daily loss limit" in reason
+        # Reason text uses the portfolio-specific limit, not the global default.
+        assert "-5" in reason
+
+    @freeze_time(FROZEN_TIME)
+    def test_conservative_uses_global_default(self):
+        """CONSERVATIVE has no override — still blocked at global -3%."""
+        pipeline = _make_pipeline()
+        portfolio = Portfolio("CONSERVATIVE", initial_capital=10000.0)
+        portfolio.day_start_equity = 10000.0
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
+        portfolio.cash = 9650.0  # -3.5% — blocked under global, NOT under -5%
+        ok, _ = pipeline._check_daily_loss_limit(portfolio)
+        assert ok is False  # CONSERVATIVE has no override → -3.0%
+
+    @freeze_time(FROZEN_TIME)
+    def test_smart_uses_global_default(self):
+        """SMART has no override — keeps the strict global default."""
+        pipeline = _make_pipeline()
+        portfolio = Portfolio("SMART", initial_capital=10000.0)
+        portfolio.day_start_equity = 10000.0
+        portfolio.day_start_date = datetime.now(tz=UTC).strftime("%Y-%m-%d")
+        portfolio.cash = 9650.0  # -3.5%
+        ok, _ = pipeline._check_daily_loss_limit(portfolio)
+        assert ok is False
+
+    @freeze_time(FROZEN_TIME)
+    def test_get_daily_loss_limit_pct_helper(self):
+        """``TradingConfig.get_daily_loss_limit_pct`` returns override or default."""
+        pipeline = _make_pipeline()
+        cfg = pipeline.config
+        # Defaults from the test config: HYBRID/CARVER/MAX overridden to -5.0,
+        # CONSERVATIVE/SMART fall back to global -3.0.
+        assert cfg.get_daily_loss_limit_pct("HYBRID") == -5.0
+        assert cfg.get_daily_loss_limit_pct("CARVER") == -5.0
+        assert cfg.get_daily_loss_limit_pct("MAX") == -5.0
+        assert cfg.get_daily_loss_limit_pct("CONSERVATIVE") == -3.0
+        assert cfg.get_daily_loss_limit_pct("SMART") == -3.0
+        # Unknown portfolio name → fallback to global.
+        assert cfg.get_daily_loss_limit_pct("UNKNOWN") == -3.0
+        # Case-insensitive match.
+        assert cfg.get_daily_loss_limit_pct("hybrid") == -5.0
+
+
+# =============================================================================
 # TestCheckEmergencyHalt
 # =============================================================================
 

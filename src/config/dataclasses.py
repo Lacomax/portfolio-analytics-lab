@@ -137,6 +137,14 @@ class RiskConfig:
     min_efficiency_ratio: float = 0.2  # Cross-cutting; flattened from entry.min_efficiency_ratio
     correlation_threshold_stock: float = 0.70  # B1: Max correlation between stock positions
     daily_loss_limit_pct: float = -3.0  # B4: Halt trading if daily loss exceeds this
+    # Per-portfolio overrides for daily_loss_limit_pct. Larger-sized portfolios
+    # (HYBRID/CARVER/MAX use CARVER ATR-targeted sizing) absorb proportionally
+    # bigger dollar swings; sharing a single -3% cap halts them ~1.5x more
+    # often than SMART for equivalent alpha. Audit 2026-04-30. Keys are
+    # UPPERCASE portfolio names.
+    daily_loss_limit_overrides: dict[str, float] = field(
+        default_factory=lambda: {"HYBRID": -5.0, "CARVER": -5.0, "MAX": -5.0}
+    )
     emergency_drawdown_pct: float = 10.0  # B5: STOP_TRADING if DD exceeds this
     min_correlation_data_points: int = 20  # Min data points for correlation calculation
     min_correlation_combined: int = 10  # Min combined data length for correlation
