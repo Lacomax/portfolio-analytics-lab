@@ -38,13 +38,14 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 try:
     import filelock
 
     FILE_LOCK_AVAILABLE = True
 except ImportError:
+    filelock = None  # type: ignore[assignment]
     FILE_LOCK_AVAILABLE = False
 
 import pandas as pd
@@ -62,6 +63,9 @@ from src.calendar.trading_calendar import TradingCalendar
 from src.config import get_config
 from src.core import TradingConfig
 from src.core.asset_class import AssetClass
+
+if TYPE_CHECKING:
+    from src.core.types import SignalDict
 from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
 
 # Paper trading module imports
@@ -215,7 +219,7 @@ def _should_attempt_ibc_restart(
 # "method": which can_enter_* to call on EntryPipeline
 # "use_df": whether to pass df= kwarg to filter + enter_position
 # "smart"/"carver": sizing flags — True/False or sentinel "crypto"/"stock" for HYBRID
-_PORTFOLIO_ENTRY_CONFIG: dict[str, dict] = {
+_PORTFOLIO_ENTRY_CONFIG: dict[str, dict[str, Any]] = {
     "conservative": {
         "method": "can_enter_conservative",
         "use_df": False,
@@ -881,7 +885,7 @@ class PaperTraderV4:
         portfolio_name: str,
         symbol: str,
         reason: str = "",
-        details: dict | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         """Log a trading decision - delegates to StateManager."""
         self._state_manager.log_decision(
@@ -901,7 +905,7 @@ class PaperTraderV4:
             ib_configured=self._ib_configured,
         )
 
-    def scan_for_signals(self) -> list[dict]:
+    def scan_for_signals(self) -> list[dict[str, Any]]:
         """Scan all symbols - delegates to Scanner.
 
         Before scanning, checks circuit breakers per-portfolio to populate
@@ -1432,7 +1436,7 @@ class PaperTraderV4:
 
                         # Call the portfolio-specific can_enter_* method
                         filter_method = getattr(self._entry_pipeline, pcfg["method"])
-                        kwargs: dict = {"cycle_entries": pf_cycle}
+                        kwargs: dict[str, Any] = {"cycle_entries": pf_cycle}
                         if pcfg["use_df"]:
                             kwargs["df"] = df
                         decision = filter_method(signal_item, portfolio, **kwargs)
@@ -1449,7 +1453,7 @@ class PaperTraderV4:
 
                             entered = self._entry_pipeline.enter_position(
                                 portfolio,
-                                signal_item,
+                                cast("SignalDict", signal_item),
                                 use_smart_sizing=use_smart,
                                 use_carver_sizing=use_carver,
                                 df=df if pcfg["use_df"] else None,
@@ -1646,7 +1650,7 @@ class PaperTraderV4:
 
         self._shutdown_requested = False
 
-        def handle_shutdown(signum, _frame):
+        def handle_shutdown(signum: int, _frame: Any) -> None:
             sig_name = signal.Signals(signum).name
             self._logger.info("Received %s, initiating graceful shutdown...", sig_name)
             self._shutdown_requested = True
@@ -1654,7 +1658,7 @@ class PaperTraderV4:
         signal.signal(signal.SIGTERM, handle_shutdown)
         signal.signal(signal.SIGINT, handle_shutdown)
 
-        def cleanup():
+        def cleanup() -> None:
             if hasattr(self, "_cleanup_done") and self._cleanup_done:
                 return
             self._logger.info("Atexit cleanup running...")
@@ -1849,7 +1853,7 @@ class PaperTraderV4:
 class TelegramNotifier:
     """Simple Telegram notification sender."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
         self.chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
         self.enabled = bool(self.token and self.chat_id)
@@ -1881,7 +1885,7 @@ class TelegramNotifier:
 # =============================================================================
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Paper Trader V4 (Core-Based)")
     parser.add_argument(
         "--capital",
@@ -1915,7 +1919,7 @@ def main():
         if confirm.lower() == "yes":
             lock = (
                 filelock.FileLock(str(STATE_FILE) + ".lock", timeout=10)
-                if FILE_LOCK_AVAILABLE
+                if FILE_LOCK_AVAILABLE and filelock is not None
                 else nullcontext()
             )
             with lock:
