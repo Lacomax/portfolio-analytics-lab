@@ -192,6 +192,11 @@ class IBKRConnector:
         # a cooldown before reconnecting (TWS server reset can cause rapid
         # 1100 cycling for 5-10 min after the nightly window ends).
         self._last_error_1100_time: float = 0.0
+        # Disconnect duration tracking — stamped on the first disconnectedEvent,
+        # cleared on connectedEvent. The supervisor (paper_trader_v4 main loop)
+        # reads disconnect_duration_s to decide when to escalate to an IBC
+        # CommandServer RESTART (>5 min outage = TWS likely stuck on auth dialog).
+        self._disconnect_started_at: float | None = None
 
         # PnL streaming (reqPnL)
         self._pnl_callback: Callable[..., None] | None = None
@@ -1043,6 +1048,8 @@ class IBKRConnector:
     def _on_connected(self) -> None:
         """Handler cuando se conecta"""
         logger.info("✅ IB Connected event")
+        # Clear the disconnect timestamp — outage is over.
+        self._disconnect_started_at = None
         if self.on_connected_callback:
             self.on_connected_callback()
 
@@ -1050,6 +1057,12 @@ class IBKRConnector:
         """Handler cuando se desconecta"""
         logger.warning("IB Disconnected event")
         self.status = ConnectionStatus.DISCONNECTED
+
+        # Stamp the start of the outage on the FIRST disconnect event only.
+        # Repeated disconnect events during a single outage must not reset the
+        # clock, otherwise rapid flapping would hide a long stuck-dialog state.
+        if self._disconnect_started_at is None:
+            self._disconnect_started_at = time.time()
 
         if self.on_disconnected_callback:
             self.on_disconnected_callback()
@@ -1061,6 +1074,20 @@ class IBKRConnector:
             logger.info(
                 "Auto-reconnect: deferred flag set (will reconnect on next ensure_connected())"
             )
+
+    @property
+    def disconnect_duration_s(self) -> float | None:
+        """Seconds elapsed since IB disconnected, or ``None`` if connected.
+
+        Used by the supervisor flow in ``paper_trader_v4`` to decide when to
+        escalate from passive reconnect attempts (handled by ``ensure_connected``)
+        to an active IBC CommandServer ``RESTART`` (>5 min usually means TWS
+        is stuck on the "Unrecognized Username or Password" auth dialog and
+        cannot recover on its own).
+        """
+        if self._disconnect_started_at is None:
+            return None
+        return time.time() - self._disconnect_started_at
 
     def _on_error(self, reqId: int, errorCode: int, errorString: str, contract: Any) -> None:
         """Handler de errores.
