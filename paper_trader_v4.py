@@ -143,6 +143,74 @@ logging.getLogger().addHandler(file_handler)
 # Module-level config for infrastructure settings
 _cfg = get_config()
 
+# ---------------------------------------------------------------------------
+# IBC supervisor parameters
+# ---------------------------------------------------------------------------
+# When the IB connection has been down for more than IBC_RESTART_AFTER_S, the
+# main loop sends RESTART to IBC's CommandServer (port 7462). This is the
+# escape hatch for the recurring "Unrecognized Username or Password" auth
+# dialog that locks TWS for 25+ minutes during IBKR's daily server reset.
+#
+# IBC_RESET_WINDOW_*_UTC defines the hours during which the IBKR auth server
+# is itself unstable; sending RESTART then can cascade into the very dialog
+# we are trying to escape, so the supervisor refuses to fire inside it.
+#
+# IBC_RESTART_COOLDOWN_S is anti-spam: each IBC RESTART takes ~30-60 s to
+# re-login, and back-to-back restarts produce a worse outage than the
+# original disconnect. Thirty minutes is roughly four scan cycles —
+# enough to observe whether the previous RESTART recovered.
+IBC_RESTART_AFTER_S: float = 300.0  # 5 min
+IBC_RESTART_COOLDOWN_S: float = 1800.0  # 30 min
+IBC_RESET_WINDOW_START_UTC = (6, 55)  # 06:55 UTC inclusive
+IBC_RESET_WINDOW_END_UTC = (7, 20)  # 07:20 UTC exclusive
+
+
+def _in_reset_window(now_utc: datetime) -> bool:
+    """True when ``now_utc`` falls inside the IBKR auth-server reset window.
+
+    The window is [06:55, 07:20) UTC (start inclusive, end exclusive). During
+    this window the supervisor refuses to send IBC RESTART — the disconnect
+    is most likely caused by IBKR rejecting cached credentials, and bouncing
+    TWS makes it worse. We let the next scan cycle re-evaluate.
+    """
+    start_h, start_m = IBC_RESET_WINDOW_START_UTC
+    end_h, end_m = IBC_RESET_WINDOW_END_UTC
+    start_minutes = start_h * 60 + start_m
+    end_minutes = end_h * 60 + end_m
+    now_minutes = now_utc.hour * 60 + now_utc.minute
+    return start_minutes <= now_minutes < end_minutes
+
+
+def _should_attempt_ibc_restart(
+    *,
+    connector: Any,
+    now_ts: float,
+    last_restart_ts: float,
+    in_reset_window: bool,
+) -> bool:
+    """Decide whether to send RESTART to IBC's CommandServer this cycle.
+
+    Returns True only when ALL of the following hold:
+
+    1. The connector reports an active disconnect (``disconnect_duration_s``
+       is not None) — when connected, there is nothing to recover.
+    2. The disconnect has lasted >= ``IBC_RESTART_AFTER_S``.
+    3. We are not inside the IBKR daily reset window.
+    4. The cooldown since the last attempted RESTART has elapsed.
+
+    The function is pure (no I/O) so the supervisor can unit-test the
+    decision logic without spinning up a connector or a clock.
+    """
+    duration = connector.disconnect_duration_s
+    if duration is None:
+        return False
+    if duration < IBC_RESTART_AFTER_S:
+        return False
+    if in_reset_window:
+        return False
+    return (now_ts - last_restart_ts) >= IBC_RESTART_COOLDOWN_S
+
+
 # Dispatch table for per-portfolio entry logic (replaces 95-line if/elif chain).
 # "method": which can_enter_* to call on EntryPipeline
 # "use_df": whether to pass df= kwarg to filter + enter_position
@@ -474,6 +542,12 @@ class PaperTraderV4:
         if self._ib_configured:
             self._init_ib_connection()
 
+        # IBC supervisor — Unix timestamp of the last IBC RESTART attempt.
+        # Re-zeroed on process start; the cooldown only protects the running
+        # process. After an actual IBC RESTART, TWS comes back fresh and the
+        # bot reconnects on the next cycle.
+        self._last_ibc_restart_ts: float = 0.0
+
         # V4-DB reconciliation counters + startup check (spec §7.2)
         self._cycles_since_reconcile = 0
         self._reconcile_interval_cycles = 12
@@ -734,6 +808,56 @@ class PaperTraderV4:
     def _on_ib_error(self, *args: object) -> None:
         """Handle IB error events."""
         self._logger.warning("IB error: %s", args)
+
+    def _maybe_restart_ibc_via_command_server(self) -> None:
+        """Escalate to IBC RESTART when the API has been disconnected too long.
+
+        ``ensure_connected`` handles the common case (transient drop, server
+        reset cooldown). When it fails for more than ``IBC_RESTART_AFTER_S``
+        the most likely cause is TWS sitting on the "Unrecognized Username
+        or Password" dialog after IBKR's auth-server reset — IBC has no
+        handler for that dialog and only an external RESTART recovers it.
+        """
+        if self._ib_executor is None:
+            return
+        connector = getattr(self._ib_executor, "_connector", None)
+        if connector is None:
+            return
+
+        now_utc = datetime.now(tz=UTC)
+        if not _should_attempt_ibc_restart(
+            connector=connector,
+            now_ts=time.time(),
+            last_restart_ts=self._last_ibc_restart_ts,
+            in_reset_window=_in_reset_window(now_utc),
+        ):
+            return
+
+        from src.utils.ibc_command import restart_ibc
+
+        duration = connector.disconnect_duration_s or 0.0
+        self._logger.warning(
+            "[IBC SUPERVISOR] IB disconnected for %.0fs — sending RESTART to IBC", duration
+        )
+        ok, msg = restart_ibc()
+        self._last_ibc_restart_ts = time.time()
+
+        if ok:
+            self._logger.info("[IBC SUPERVISOR] RESTART accepted: %s", msg)
+            self.telegram.send(
+                f"<b>IBC RESTART triggered</b>\n\n"
+                f"IB disconnected for {duration / 60:.1f} min — bot sent RESTART to IBC.\n"
+                f"Response: <code>{msg}</code>\n"
+                f"TWS will be back in ~30-60 s; bot reconnects on next cycle."
+            )
+        else:
+            self._logger.error("[IBC SUPERVISOR] RESTART failed: %s", msg)
+            self.telegram.send(
+                f"<b>IBC RESTART FAILED</b>\n\n"
+                f"IB disconnected for {duration / 60:.1f} min, but IBC CommandServer "
+                f"did not accept the restart.\nReason: <code>{msg}</code>\n"
+                f"Manual intervention may be required."
+            )
 
     # =========================================================================
     # DELEGATED METHODS (backward compatibility)
@@ -1183,18 +1307,14 @@ class PaperTraderV4:
         try:
             self._logger.info("--- Cycle %s ---", self.scan_count)
 
-            # IB nightly pause DISABLED 2026-04-29 (operator request).
-            #
-            # Original purpose: proactively disconnect the API during TWS's
-            # nightly server-reset window (04:00-06:59 CET) to avoid the
-            # "Unrecognized Username" auth loop and Bug #66 1100 cycling.
-            # Kept disabled because the IB connect backoff added in PR #39
-            # (10-min exponential schedule) plus the reconnect cooldown in
-            # IBKRConnector (5-min after Error 1100) handle the reset window
-            # gracefully without proactive disconnects. Operator can flip
-            # ``in_reset_window`` to True via the original 04-07 CET check
-            # if the auth loop pattern resurfaces.
-            in_reset_window = False
+            # IBC supervisor: skip reconnect attempts inside IBKR's daily
+            # auth-server reset window (06:55-07:20 UTC). Reconnecting then
+            # often triggers the "Unrecognized Username or Password" dialog
+            # that gets stuck for 25+ minutes. Bug #66 cooldown + PR #39
+            # backoff handle the rest of the day fine; the window itself is
+            # the only time a proactive skip helps.
+            now_utc = datetime.now(tz=UTC)
+            in_reset_window = _in_reset_window(now_utc)
 
             # IB auto-reconnect check (once per cycle, skip during reset window)
             # Bug #66: ensure_connected() has built-in 1100 cooldown (5 min) to
@@ -1215,6 +1335,12 @@ class PaperTraderV4:
                 elif not was_connected and now_connected:
                     self._logger.info("IB reconnected successfully")
                     self.telegram.send("<b>IB RECONNECTED</b>")
+
+                # Escalation: if ensure_connected() has been failing for
+                # >IBC_RESTART_AFTER_S, send RESTART to IBC's CommandServer.
+                # This recovers from the auth-dialog stuck state described
+                # in src/utils/ibc_command.py.
+                self._maybe_restart_ibc_via_command_server()
 
             # Update regime periodically
             now = datetime.now(tz=UTC)

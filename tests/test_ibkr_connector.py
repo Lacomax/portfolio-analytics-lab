@@ -12,6 +12,7 @@ Tests without requiring TWS/Gateway:
     - reconnect (max attempts guard)
 """
 
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -436,3 +437,64 @@ class TestDeferredReconnect:
             contract=None,
         )
         assert connector._needs_reconnect is True
+
+
+class TestDisconnectDuration:
+    """Tests for ``disconnect_started_at`` timestamp + ``disconnect_duration_s`` property.
+
+    The supervisor flow needs to know how long IB has been disconnected so it
+    can decide whether to escalate to an IBC RESTART. The connector tracks
+    the moment a disconnect begins (in ``_on_disconnected``) and clears the
+    timestamp on a successful reconnect (in ``_on_connected``).
+    """
+
+    @pytest.fixture
+    def connector(self):
+        with patch("src.ibkr.connector.atexit"):
+            return IBKRConnector()
+
+    def test_disconnect_started_at_is_none_initially(self, connector):
+        """Fresh connector has no recorded disconnect."""
+        assert connector._disconnect_started_at is None
+        assert connector.disconnect_duration_s is None
+
+    def test_on_disconnected_records_timestamp(self, connector):
+        """``_on_disconnected`` stamps the start time once."""
+        connector.auto_reconnect = True
+        connector._reconnecting = False
+        connector._initial_connecting = False
+        before = time.time()
+        connector._on_disconnected()
+        after = time.time()
+        assert connector._disconnect_started_at is not None
+        assert before <= connector._disconnect_started_at <= after
+
+    def test_on_disconnected_does_not_overwrite_existing_timestamp(self, connector):
+        """A second disconnect event does not reset the start time —
+        otherwise rapid flapping would hide a long outage."""
+        connector.auto_reconnect = True
+        connector._reconnecting = False
+        connector._initial_connecting = False
+        connector._disconnect_started_at = 1_000.0  # already disconnected
+        connector._on_disconnected()
+        assert connector._disconnect_started_at == 1_000.0
+
+    def test_on_connected_clears_timestamp(self, connector):
+        """A successful reconnect resets the disconnect tracker."""
+        connector._disconnect_started_at = time.time() - 60
+        connector._on_connected()
+        assert connector._disconnect_started_at is None
+        assert connector.disconnect_duration_s is None
+
+    def test_disconnect_duration_s_returns_seconds_elapsed(self, connector):
+        """The property returns wall-clock seconds since the disconnect."""
+        connector._disconnect_started_at = time.time() - 42.0
+        duration = connector.disconnect_duration_s
+        assert duration is not None
+        assert 41.0 < duration < 44.0  # tolerate ±1s scheduling jitter
+
+    def test_disconnect_duration_s_after_reconnect_is_none(self, connector):
+        """Once cleared, the property reports no active disconnect."""
+        connector._disconnect_started_at = time.time() - 10
+        connector._on_connected()
+        assert connector.disconnect_duration_s is None
