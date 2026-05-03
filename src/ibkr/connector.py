@@ -521,6 +521,24 @@ class IBKRConnector:
             # connect/disconnect cycling that can deadlock the main loop.
             since_last_1100 = time.time() - self._last_error_1100_time
             if self._last_error_1100_time > 0 and since_last_1100 < cooldown_seconds:
+                # Defense-in-depth against the 1102-clears-cooldown logic in
+                # _on_error: even if the 1102 event has not landed in this
+                # callback yet, ``is_connection_alive`` sends a heartbeat
+                # round-trip to TWS — if it succeeds, the disconnect was
+                # transient and recovery is already complete. Treat that
+                # exactly like a 1102 arrival: clear cooldown + reconnect
+                # flag and report alive, so the main loop does not emit
+                # phantom "IB DISCONNECTED" Telegram alerts (incident
+                # 2026-05-03).
+                if self.is_connection_alive():
+                    logger.info(
+                        "[RECONNECT] Cooldown active but connection alive — "
+                        "treating as recovered (clearing cooldown)."
+                    )
+                    self._needs_reconnect = False
+                    self._last_error_1100_time = 0.0
+                    return True
+
                 remaining = cooldown_seconds - since_last_1100
                 logger.info(
                     "[RECONNECT] Error 1100 cooldown: %.0fs remaining (%.0fs/%.0fs elapsed). "
@@ -1117,9 +1135,17 @@ class IBKRConnector:
                     self.secdefil_recovered = True
             elif errorCode in (2103, 2105, 2107, 2108):
                 self.market_data_farm_ok = False
-            # 1102: Connectivity restored, data MAINTAINED — clear data-loss flag
+            # 1102: Connectivity restored, data MAINTAINED. IBKR is telling us
+            # the connection is fine — clear all recovery state so the next
+            # cycle does not (a) re-trigger a forced reconnect or (b) report
+            # a phantom disconnect because the Bug #66 cooldown is still
+            # blocking ensure_connected. Real-world incident: 2026-05-03
+            # 06:21-06:29 UTC, three false "IB DISCONNECTED" Telegrams sent
+            # while the connection was already healthy.
             if errorCode == 1102:
                 self._data_lost_on_reconnect = False
+                self._last_error_1100_time = 0.0
+                self._needs_reconnect = False
             return
 
         # Error 326: client ID already in use — set flag for connect() loop

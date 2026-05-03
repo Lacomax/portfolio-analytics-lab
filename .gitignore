@@ -153,3 +153,11 @@ IBCWin-3.23.0/
 /backups/
 /archive/data_v4_pre_db/*
 !/archive/data_v4_pre_db/README.md
+
+# Local-only V4-DB cutover backups (timestamped state snapshots)
+/data_post_cutover_backup_*/
+/data_pre_v4db_backup_*/
+
+# Claude Code internal (worktrees, lock files)
+/.claude/worktrees/
+/.claude/scheduled_tasks.lock

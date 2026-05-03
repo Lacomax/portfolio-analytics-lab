@@ -298,6 +298,19 @@ echo "[]" > data/state/ipc_queue/close_ib.json
 ### IB Error Codes Reference (v3.94.0–v3.100.0)
 
 ```bash
+# --- Error 1100 + Bug #66 cooldown + Error 1102 (v3.137.1) ---
+# Error 1100 "Connectivity between IB and TWS has been lost" engages a 5-min cooldown
+# in IBKRConnector.ensure_connected() (Bug #66) to avoid rapid reconnect cycling.
+# Error 1102 "Connectivity has been restored, data MAINTAINED" — when this arrives,
+# v3.137.1 (Bug #210) clears _last_error_1100_time + _needs_reconnect so the cooldown
+# does NOT keep blocking a healthy connection.
+# Defense in depth: ensure_connected() also short-circuits if cooldown is active but
+# is_connection_alive() (heartbeat round-trip) returns True.
+#
+# If you see clusters of "IB DISCONNECTED" Telegrams within a 5-min window with NO
+# matching "IB RECONNECTED", the cooldown may not be clearing. Check log for 1100/1102
+# pairs and verify v3.137.1 is deployed.
+
 # --- Error 1101 vs 1102 (reconnect, v3.96.0) ---
 # Error 1101 "Connectivity between IB and TWS has been lost" — DATA LOST on reconnect.
 #   - Sets connector.data_lost_on_reconnect = True
@@ -305,8 +318,9 @@ echo "[]" > data/state/ipc_queue/close_ib.json
 #   - Logged as WARNING: "[RECONNECT] data_lost_on_reconnect=True — re-verify orders"
 # Error 1102 "Connectivity has been restored" — DATA MAINTAINED (orders preserved).
 #   - connector.data_lost_on_reconnect = False
+#   - v3.137.1 (Bug #210): also clears _last_error_1100_time + _needs_reconnect
 #   - Normal reconnect path; order state is intact
-tail -200 logs/paper_trader_v4.log | grep "1101\|1102\|data_lost"
+tail -200 logs/paper_trader_v4.log | grep "1100\|1101\|1102\|data_lost\|cooldown"
 
 # --- Error 2158 / secdefil disconnect (v3.100.0) ---
 # Symptom: qualifyContracts() starts returning empty results at startup or after restart.
@@ -450,19 +464,20 @@ IBC manages TWS startup, login, 2FA, daily restarts, and dialog dismissal automa
 
 **Key commands**:
 ```bash
-C:\IBC\StartTWS.bat                          # Start TWS via IBC (auto-login + 2FA)
+C:\IBC\StartTWS.bat                          # Start TWS via IBC (auto-login + 2FA on cold start)
 C:\IBC\StartTWS.bat /INLINE                  # Start via Task Scheduler
 C:\IBC\Stop.bat                              # Stop TWS via IBC
-C:\IBC\Restart.bat                           # Restart TWS (no 2FA needed)
+C:\IBC\Restart.bat                           # Restart TWS (manual; bot can also send RESTART via port 7462)
 C:\IBC\ReconnectData.bat                     # Reconnect market data feeds
 ```
 
-**Restart schedule**:
-- **Mon-Sat 22:45**: Auto-restart (IBC handles login, NO 2FA needed)
-- **Sunday 10:00**: Cold restart (2FA confirmation required on phone)
-- **After power loss**: 2FA confirmation required on phone
+**Restart schedule (v3.137.0)**:
+- **`AutoRestartTime=` BLANK** — token-based re-login is broken on paper accounts (IbcAlpha/IBC issue #345 / Bug #209). Do NOT set this to a non-blank value. The "Unrecognized Username or Password" dialog locks TWS for 25+ minutes if it fires.
+- **Daily `ColdRestartTime=10:00`** — full credential re-login. Paper accounts skip 2FA at this hour. Live accounts still require 2FA confirmation on phone.
+- **Bot supervisor**: when IB has been disconnected for >5 min (and outside the 06:55-07:20 UTC IBKR auth-server reset window), `paper_trader_v4._maybe_restart_ibc_via_command_server()` sends `RESTART` to IBC's CommandServer (port 7462). 30-min cooldown between attempts. See `src/utils/ibc_command.py`. This is the runtime safety net for outages between cold restarts.
+- **After power loss**: 2FA confirmation required on phone for live accounts only (paper accounts skip 2FA).
 
-**IBC command server**: Port 7462 — accepts STOP, RESTART, RECONNECTDATA commands from Python scripts.
+**IBC command server**: Port 7462 — accepts `STOP`, `RESTART`, `RECONNECTDATA`. The bot's supervisor uses `RESTART`.
 
 #### TWS login error after auto-restart
 ```bash
@@ -470,7 +485,10 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data feeds
 type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 # Common causes:
-# - 2FA not confirmed on phone (Sunday restart or after power loss)
+# - "Unrecognized Username or Password" dialog stuck — IbcAlpha/IBC #345 (Bug #209).
+#   Verify AutoRestartTime= is BLANK in %USERPROFILE%\Documents\IBC\config.ini.
+#   The bot supervisor will fire RESTART via port 7462 after ~5 min if this happens.
+# - 2FA not confirmed on phone (live accounts only, after power loss)
 # - TWS credentials changed — update config.ini [Logon] section
 # - TWS auto-update applied — IBC requires TWS Offline (Stable), not self-updating
 ```
