@@ -1,10 +1,10 @@
-# Trading Bot v3.136.0
+# Trading Bot v3.137.1
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 4050+](https://img.shields.io/badge/tests-4050%2B%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 4089+](https://img.shields.io/badge/tests-4089%2B%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -21,7 +21,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **SQLite Trade Database** - `data/trading.db` authoritative since v3.135.0 (DB cutover 2026-04-27); legacy JSON dual-write shadow preserved for Phase 3 removal
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%; single source = `pyproject.toml`)
-- **4,057 Tests** - 100% pass rate (4,050 dev-loop + 7 slow-deselected; + 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
+- **4,089 Tests** - 100% pass rate (4,082 dev-loop + 7 slow-deselected; + 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -292,6 +292,8 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.137.1** (2026-05-03): IB 1102 cooldown + notification fix (PR #58). Production incident 06:21-06:29 UTC sent three false "IB DISCONNECTED" Telegrams during a 1100→1102 flap with no matching RECONNECTED. `_on_error` clears `_last_error_1100_time` and `_needs_reconnect` on Error 1102; `ensure_connected()` short-circuits when cooldown is active but heartbeat round-trip succeeds; new `_ib_last_notified_state` state-tracker + pure helper `_ib_connection_transition()` replace the (was_connected, now_connected) status comparison. New Bug patterns #210, #211. ~12 new tests, 4,089 total.
+- **v3.137.0** (2026-05-02): IBC supervisor recovery (PR #57). New `src/utils/ibc_command.py` (`restart_ibc()` over IBC CommandServer port 7462), `IBKRConnector.disconnect_duration_s` property, main loop `_maybe_restart_ibc_via_command_server()` fires when disconnect ≥ 5 min outside the 06:55-07:20 UTC IBKR reset window with a 30-min anti-spam cooldown. Reset-window block restored (supersedes the v3.135.2 disable — backoff alone could not recover from a TWS-level UI block). IBC config: `AutoRestartTime=` blank (paper-account token re-login broken — IbcAlpha/IBC #345); daily `ColdRestartTime=10:00`. New Bug pattern #209. ~20 new tests, 4,077 total.
 - **v3.136.0** (2026-04-30): Post-cutover stabilization cluster (4 PRs). PR #53: three sub-bugs unified (calendar EOD fallback, trail-stops on stale ticks, queue dedup mixing Yahoo+IB) — IB orphans root-caused, 17 new tests. PR #54: per-portfolio `daily_loss_limit_overrides` (HYBRID/CARVER/MAX → -5.0%, others -3.0%) so CARVER-sized swings stop tripping the SMART-calibrated cap, 5 new tests. PR #55: real IB commissions on Trade record when `ib_execution` available; estimator stays for decision time + accumulator stays paper for cash consistency, 4 new tests + 1 updated. PR #56: `MARKET_HOLIDAYS_2026` table covering 12 markets — URGENT for Friday 2026-05-01 Labour Day across EU, 3 new tests. New Bug patterns #205-#208. 4,050 dev-loop / 4,057 total tests.
 - **v3.135.2** (2026-04-29): cbot_grain auto-roll fix (Bug #4 from stabilization day, PR #46) — `roll_days` 15→25 for ZC-FUT/ZW-FUT/ZS-FUT covers IB's first-notice-day liquidation window (~5-7 days before first notice). IB nightly pause (04-07 CET API disconnect) DISABLED — connector-side cooldowns (10-min backoff + 5-min Error 1100) handle the TWS reset window. New Bug pattern #203. 6 new tests.
 - **v3.135.1** (2026-04-28): V4-DB stabilization day — 5 latent bugs fixed (PRs #39/#41/#42/#43/#44) after cutover activated the DB path in production. Bugs: IB cold-start race (#198), PositionRow nullable coercion (#199), main() DB wiring gap (#200), event-source aggregate-only write (#201), JSON shadow trades wipe from cutover migration gap (#202). 2 data-loss incidents recovered from auto-backup. Phase 3a T+7 reset to 2026-04-28. ~21 new tests.

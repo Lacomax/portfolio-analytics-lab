@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **208 recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **211 recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -64,11 +64,14 @@ python -m pytest tests/test_foo.py -x -q       # Single file
 C:\IBC\StartTWS.bat                          # Start TWS via IBC (auto-login + 2FA)
 C:\IBC\StartTWS.bat /INLINE                  # Start via Task Scheduler
 C:\IBC\Stop.bat                              # Stop TWS via IBC
-C:\IBC\Restart.bat                           # Restart TWS (no 2FA needed Mon-Sat 22:45)
+C:\IBC\Restart.bat                           # Restart TWS (manual; bot can also send RESTART via port 7462)
 C:\IBC\ReconnectData.bat                     # Reconnect market data
 # IBC config: %USERPROFILE%\Documents\IBC\config.ini
 # TWS Offline installed: C:\Jts\1037\ (self-updating C:\Jts\ NOT used by IBC)
-# 2FA required: Sunday cold restart (10:00) + after power loss only
+# Restart schedule (v3.137.0): AutoRestartTime= BLANK (token re-login broken on paper accounts — IbcAlpha/IBC #345).
+#   Daily ColdRestartTime=10:00 (full credentials, no 2FA on paper accounts).
+#   Bot supervisor sends RESTART to IBC CommandServer (port 7462) when disconnect > 5 min outside reset window.
+# 2FA required: live accounts only (paper accounts skip 2FA after power loss)
 
 # WINDOWS DAEMON MANAGEMENT
 # Start: Start-Process python -ArgumentList 'paper_trader_v4.py' -WindowStyle Hidden
@@ -139,6 +142,7 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `src/paper_trading/paper_executor.py` | PaperExecutor adapter (JSON state behind BaseExecutor) |
 | `src/ib_live/reconciler.py` | Startup IB <-> paper position reconciliation |
 | `src/utils/ib_status.py` | **Shared IB heartbeat status reader** (single source of truth) |
+| `src/utils/ibc_command.py` | **IBC CommandServer client** — `restart_ibc()` over loopback port 7462 (v3.137.0) |
 | `src/utils/pause_manager.py` | **Per-portfolio pause state** (StateStore `pause/` namespace — v3.133.0) |
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
@@ -272,10 +276,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-28**: v3.135.1 — V4-DB stabilization day: 5 latent bugs fixed (PRs #39/#41/#42/#43/#44) after cutover activated the DB path and exposed a cascade. Two data-loss incidents recovered from auto-backup. Phase 3a T+7 clock reset to 2026-04-28. ~21 new tests.
-**2026-04-29**: v3.135.2 — cbot_grain auto-roll fix (Bug #4 from stabilization day, PR #46): `roll_days` 15→25 for ZC-FUT/ZW-FUT/ZS-FUT to cover IB's first-notice-day liquidation window. IB nightly pause (04-07 CET API disconnect) DISABLED — connector-side cooldowns handle the TWS reset window. 6 new tests. New Bug #203.
 **2026-04-30**: v3.136.0 — Post-cutover stabilization cluster (4 PRs). PR #53 (`fix(exit)`): three sub-bugs unified — calendar `t >= close_time` fallback, trail-stops on stale post-close ticks, queue dedup mixing Yahoo+IB symbol formats — all source IB orphans (Bug #205). PR #54 (`feat(risk)`): per-portfolio `daily_loss_limit_overrides` (HYBRID/CARVER/MAX → -5.0%, others -3.0%); CARVER-sized swings tripped global -3% cap ~1.5x more often than SMART for identical filters (Bug #206). PR #55 (`feat(trade-record)`): real IB commissions on Trade record when `ib_execution` carries them; estimator stays for decision time + accumulator stays paper for cash consistency (Bug #207). PR #56 (`feat(calendar)`): `MARKET_HOLIDAYS_2026` table + `_is_exchange_holiday` covers 12 markets — URGENT for tomorrow's Labour Day (Bug #208). 4,050 dev-loop / 4,057 total tests. New bugs #205-#208.
-**Bug prevention**: #208 (exchange holidays must be modelled — hours + weekends are insufficient). #207 (estimator at decision time, real value at record time, accumulator stays consistent — three cost surfaces). #206 (per-portfolio circuit-breaker calibration when sizing strategy diverges — global threshold becomes covert filter). #205 (trading-on-closed-exchange creates orphans — calendar gate, trail-evaluation gate, queue identity normalisation).
+**2026-05-02**: v3.137.0 — IBC supervisor recovery (PR #57): new `src/utils/ibc_command.py` (`restart_ibc()` → IBC CommandServer port 7462), connector tracks `_disconnect_started_at` + exposes `disconnect_duration_s`, main loop runs `_maybe_restart_ibc_via_command_server()` each cycle. Fires when disconnect ≥ 5 min, outside the 06:55-07:20 UTC IBKR reset window, and ≥ 30 min since the last attempt. Reset-window block restored (supersedes the v3.135.2 disable — backoff alone could not recover from a TWS-level UI block). IBC config update: `AutoRestartTime=` blank (paper-account token re-login broken — IbcAlpha/IBC #345); daily `ColdRestartTime=10:00` instead. ~20 new tests, 4,077 total. New Bug #209.
+**2026-05-03**: v3.137.1 — IB 1102 cooldown + notification fix (PR #58): production incident 06:21-06:29 UTC sent three false "IB DISCONNECTED" Telegrams during a 1100→1102 flap and never sent a matching RECONNECTED. `_on_error` now clears `_last_error_1100_time` and `_needs_reconnect` on Error 1102 (Bug #210). `ensure_connected()` short-circuits when cooldown is active but `is_connection_alive()` returns True (defense in depth). New `_ib_last_notified_state` tracker + pure helper `_ib_connection_transition()` replace status-flag comparison so notifications reflect the user's mental model, not internal flags (Bug #211). ~12 new tests, 4,089 total.
+**Bug prevention**: #211 (notification transitions must use a state-tracker — `is_connected` is status-based and never flips during 1100/1102 flap). #210 (Error 1102 must cancel the Bug #66 cooldown — false-positive Telegram alerts otherwise). #209 (paper-account `AutoRestartTime` token rejection — disable, rely on `ColdRestartTime`). #208 (exchange holidays must be modelled — hours + weekends are insufficient). #207 (estimator at decision time, real value at record time, accumulator stays consistent — three cost surfaces). #206 (per-portfolio circuit-breaker calibration when sizing strategy diverges — global threshold becomes covert filter). #205 (trading-on-closed-exchange creates orphans — calendar gate, trail-evaluation gate, queue identity normalisation).
 
 ---
 
@@ -374,7 +378,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 
 ---
 
-## Bug Prevention (Top 15 — full 208-item guide in `docs/BUG_PREVENTION.md`)
+## Bug Prevention (Top 15 — full 211-item guide in `docs/BUG_PREVENTION.md`)
 
 1. **Config sync (2 files)**: config.yaml + src/config/dataclasses.py. Loader bridges; trading_config re-imports (v3.132.5).
 2. **Silent try/except**: Always log at minimum `logger.debug()` with exc_info
@@ -390,7 +394,7 @@ See `CONTRIBUTING.md` for local setup + PR checklist.
 12. **EOD check must respect overnight flag**: `is_market_open()` logic for overnight markets (CME/FOREX/CBOT) — never use naive `t >= close_time`
 13. **Peak equity ratchet trap**: Drawdown uses `initial_capital` reference, NOT peak_equity. Excludes unrealized P&L
 14. **IB close request dedup**: Queue + re-queue paths must dedup by symbol to prevent unbounded growth (#190)
-15. **Main loop hang after TWS reset**: 5-min cooldown after Error 1100, `isConnected()` guard before all ib_async calls (#189)
+15. **Error 1102 must cancel Bug #66 cooldown** (#210, v3.137.1): When TWS recovers, `_on_error` must clear `_last_error_1100_time` + `_needs_reconnect`, otherwise `ensure_connected()` keeps blocking and the main loop emits phantom DISCONNECTED Telegrams. Notification gating must use a state-tracker (`_ib_last_notified_state`), not `is_connected` — status flags don't flip during a 1100/1102 flap (#211).
 
 ---
 

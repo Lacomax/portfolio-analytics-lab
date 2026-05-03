@@ -5,6 +5,93 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.1 — IB Error 1102 cancels Bug #66 cooldown + state-tracker for connection notifications (PR #58) — 2026-05-03
+
+Fix-up release after a production incident on 2026-05-03 06:21-06:29 UTC produced three
+false "IB DISCONNECTED" Telegram alerts during a 1100→1102 flap and never sent a matching
+"IB RECONNECTED". Three connected bugs, all in the IB connection-recovery path. Test count:
+4,082 dev-loop / 4,089 total (up from 4,050/4,077).
+
+**Incident timeline (2026-05-03):**
+- `06:21:51 UTC` — Error 1100 fires (TWS lost backend connectivity). Bug #66 cooldown engages: `_last_error_1100_time = now`, `_needs_reconnect = True`. `ensure_connected()` will block reconnect attempts for 5 min.
+- `06:23:09 UTC` — Error 1102 ("Connectivity has been restored, data MAINTAINED") arrives 78 s later. Pre-fix: `_on_error` returns early on info codes without clearing the cooldown timer or reconnect flag. Cooldown remains active.
+- `06:24:04 UTC` — main loop runs `ensure_connected()`. Cooldown still active → returns False. Pre-fix transition logic compared `was_connected = is_connected()` (status-based, never flipped during the flap) with `now_connected = ensure_connected()` (return-based, now False). `was=True, now=False` → DISCONNECTED Telegram fires.
+- `06:26:??` — Same logic, second false alert.
+- `06:28:??` — Same logic, third false alert.
+- `06:29:21 UTC` — cooldown expires (5 min after 06:21 + 1100). `ensure_connected()` returns True. But pre-fix: `was=True, now=True` → no transition → no RECONNECTED Telegram. User sees three "DISCONNECTED" alerts and silence.
+
+**PR merged:**
+- **PR #58** (`f3db702`) — `fix(ib): cancel 1100 cooldown on 1102, gate notifications on real state`. Three corrective changes:
+
+  1. **`src/ibkr/connector.py _on_error` — Bug #210**: when `errorCode == 1102`, also clear `_last_error_1100_time = 0.0` and `_needs_reconnect = False` (alongside the existing `_data_lost_on_reconnect = False`). 1102 is IBKR explicitly telling us "you're fine"; honouring it cancels the now-spurious cooldown.
+
+  2. **`src/ibkr/connector.py ensure_connected` — defense in depth**: if the Bug #66 cooldown is active but `is_connection_alive()` (heartbeat round-trip via `reqCurrentTime`) returns True, treat the cooldown as expired and return True. Race-window protection in case the 1102 event has not been delivered to `_on_error` yet — relying on a network round-trip is more authoritative than relying on the IBKR farm-status broadcast cadence.
+
+  3. **`paper_trader_v4.py` — Bug #211**: replace the `(was_connected, now_connected)` pair with a state-tracker `self._ib_last_notified_state` (`"connected"` / `"disconnected"` / `None` baseline). New pure helper `_ib_connection_transition(last_notified, currently_usable)` returns the next state to notify, only when the user's mental model differs from reality. Notifications now reflect what the user has been told, not internal connector status flags.
+
+- **Test changes:**
+  - 4 new tests in `tests/test_ibkr_connector.py` for 1102 clearing cooldown timer + reconnect flag.
+  - 2 new tests in `tests/test_ibkr_connector.py` for `ensure_connected` short-circuit when alive during cooldown.
+  - 6 new tests in `tests/test_ibc_supervisor.py` covering all four state transitions plus None baseline of `_ib_connection_transition`.
+  - Updated `test_cooldown_blocks_reconnect_after_1100` to match the new contract (cooldown only blocks when the connection is genuinely dead).
+
+**New bug prevention entries:**
+- **#210** — Error 1102 must cancel the Bug #66 5-minute cooldown that Error 1100 engaged. IBKR's farm-status broadcast (`1102 = data maintained`) is authoritative recovery signal; not honouring it leaves the cooldown blocking healthy connections.
+- **#211** — Connection-state notifications must use a state-tracker (`_ib_last_notified_state`), not `is_connected` status flags. `is_connected` reflects the connector's internal state machine and never flips during a 1100/1102 flap (status stays CONNECTED throughout); using it as the "before" half of a transition diff produces silent omissions.
+
+**Operational notes:**
+- The state-tracker is initialised on the first cycle that `ensure_connected()` is called, mirroring the current connection state without notifying. Subsequent cycles diff against this baseline.
+- `is_connection_alive()` already used by other call sites (heartbeat, IB Live diagnostics); reusing it inside `ensure_connected()` keeps the recovery path single-sourced.
+
+---
+
+## v3.137.0 — IBC supervisor recovery via CommandServer RESTART + tracked disconnect duration (PR #57) — 2026-05-02
+
+Recover from the recurring "Unrecognized Username or Password" dialog that locks TWS for
+25+ minutes during IBKR's daily auth-server reset (~07:00 UTC). IBC has no handler for
+that specific dialog and the bot's existing reconnect logic cannot un-stick it without
+external help. Test count: 4,070 dev-loop / 4,077 total (up from 4,050/4,057).
+
+**Production trigger:**
+After v3.135.2 disabled the proactive 04-07 CET API-disconnect window (rationale: connector-side
+cooldowns handle the TWS reset), real-world failures on 2026-04-30 and 2026-05-02 showed the
+auth-dialog-stuck pattern persists. The connector backoff alone cannot recover from a TWS-level
+UI block — the dialog blocks the API and only an external RESTART of the JVM clears it.
+
+**PR merged:**
+- **PR #57** (`eafd2da`) — `feat(ibc-supervisor): auto-RESTART TWS via IBC CommandServer on stuck auth dialog`. Three pieces:
+
+  1. **`src/utils/ibc_command.py`** — minimal IBC CommandServer client. Sends `RESTART\n` to `127.0.0.1:7462` (loopback only, matches IBC `BindAddress=` blank default) with a 5 s socket timeout, parses the `OK ...` / `ERROR ...` response. Never raises — every failure path (timeout, connection refused, OSError, empty response) returns `(False, reason)`. 7 new tests in `tests/test_ibc_command.py`.
+
+  2. **`src/ibkr/connector.py`** — `IBKRConnector` now stamps `_disconnect_started_at = time.time()` on the FIRST `disconnectedEvent` of an outage (subsequent events do not reset, so flapping cannot mask a long outage). `connectedEvent` clears it back to `None`. New `disconnect_duration_s` property exposes elapsed seconds (or `None` when connected). 6 new tests in `tests/test_ibkr_connector.py`.
+
+  3. **`paper_trader_v4.py`** — main loop calls `_maybe_restart_ibc_via_command_server()` each cycle. Pure helpers encode the four-condition trigger:
+     - active disconnect (`disconnect_duration_s is not None`)
+     - duration >= `IBC_RESTART_AFTER_S` (300 s)
+     - NOT inside the IBKR reset window (`IBC_RESET_WINDOW_START_UTC=(6,55)` to `IBC_RESET_WINDOW_END_UTC=(7,20)` — half-open)
+     - NOT within `IBC_RESTART_COOLDOWN_S` (1800 s) of the previous attempt
+
+     New module-level constants: `IBC_RESTART_AFTER_S=300.0`, `IBC_RESTART_COOLDOWN_S=1800.0`, `IBC_RESET_WINDOW_START_UTC=(6,55)`, `IBC_RESET_WINDOW_END_UTC=(7,20)`. Pure helpers `_in_reset_window(now_utc)` and `_should_attempt_ibc_restart(...)` are unit-testable without spinning up a connector or a clock. New tracker `self._last_ibc_restart_ts` persists for the running process only (after RESTART, TWS comes back fresh and the bot reconnects on the next cycle). On fire, sends Telegram notification with outage duration + IBC reply. 14 new tests in `tests/test_ibc_supervisor.py`.
+
+**Reset window restored — but with narrower scope:**
+The v3.135.2 change disabled the legacy 04-07 CET nightly *activity* pause (which had stopped the entire main loop). The new v3.137.0 reset window is narrower in BOTH duration and scope: 06:55-07:20 UTC half-open (25 min, was 3 h), and it only blocks the supervisor RESTART escalation — the rest of the main loop (scans, regime check, exits, ensure_connected) keeps running. Sending RESTART during IBKR's actual auth-server instability cascades into the very dialog we are trying to escape, so the supervisor refuses to fire then; outside the window, the normal disconnect/cooldown/RESTART path applies. The 2026-04-30 / 2026-05-02 failures proved that connector backoff alone cannot recover from a TWS-level UI block — the RESTART is the only path back.
+
+**IBC config update applied 2026-05-02 (`%USERPROFILE%\Documents\IBC\config.ini`):**
+- `AutoRestartTime=` (blank, was `23:45`) — disables the broken token-based re-login. Paper accounts experience "Unrecognized Username or Password" dialog when IBC re-uses cached credentials post-reset; tracked upstream in IbcAlpha/IBC issue #345.
+- `ColdRestartTime=10:00` (kept). Daily cold restart with full credentials; no 2FA on paper accounts.
+- `ExitAfterSecondFactorAuthenticationTimeout=yes` — fail loud instead of hanging on missed 2FA.
+- `IncludeStackTraceForExceptions=yes` — better post-mortem when IBC itself crashes.
+- `DismissPasswordExpiryWarning=no → yes` — auto-dismiss the password-expiry modal that otherwise blocks the API.
+
+**New bug prevention entry:**
+- **#209** — IBC `AutoRestartTime` token-based re-login is broken for paper accounts (IbcAlpha/IBC issue #345). The cached re-login produces an "Unrecognized Username or Password" dialog that IBC has no handler for. Disable `AutoRestartTime`, rely on a daily `ColdRestartTime` with full credentials, and use the bot's CommandServer supervisor as the runtime safety net.
+
+**Operational notes:**
+- The supervisor is independent of `ensure_connected()` — `ensure_connected()` handles transient drops + the 5-min Bug #66 cooldown for normal flapping. The supervisor is the escape hatch for TWS-level UI blocks that no API-level recovery can solve.
+- Telegram notifications fire on both success ("IBC RESTART triggered") and failure ("IBC RESTART FAILED — manual intervention may be required").
+
+---
+
 ## v3.136.0 — Post-cutover stabilization cluster (4 PRs: orphans + HYBRID drawdown cap + IB real commissions + holiday awareness) — 2026-04-30
 
 Four reactive PRs landed today to address realities surfaced by the post-cutover production cycle. Theme: post-cutover stabilization. Test count: 4,050 dev-loop / 4,057 total (up from 4,021).
