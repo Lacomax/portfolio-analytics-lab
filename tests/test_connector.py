@@ -149,12 +149,21 @@ class TestEnsureConnected:
         assert connected_conn.ensure_connected() is True
 
     def test_cooldown_blocks_reconnect_after_1100(self, connected_conn: IBKRConnector) -> None:
-        """Error 1100 timestamp within cooldown window → skip reconnect."""
+        """Error 1100 timestamp within cooldown window → skip reconnect.
+
+        Contract clarified 2026-05-03: the cooldown only blocks when the
+        connection is genuinely dead. If 1102 already arrived (or the
+        heartbeat round-trip succeeds) ``ensure_connected`` short-circuits
+        to True instead — that prevents phantom DISCONNECTED Telegram
+        alerts during a brief 1100→1102 flap. So the test stubs
+        ``is_connection_alive`` to False to validate the blocking path.
+        """
         import time as _time
 
         connected_conn._needs_reconnect = True
         connected_conn._last_error_1100_time = _time.time()  # Just now
-        result = connected_conn.ensure_connected(cooldown_seconds=300.0)
+        with patch.object(connected_conn, "is_connection_alive", return_value=False):
+            result = connected_conn.ensure_connected(cooldown_seconds=300.0)
         assert result is False
         # Flag NOT cleared — will retry next cycle
         assert connected_conn._needs_reconnect is True

@@ -498,3 +498,124 @@ class TestDisconnectDuration:
         connector._disconnect_started_at = time.time() - 10
         connector._on_connected()
         assert connector.disconnect_duration_s is None
+
+
+class TestError1102ClearsCooldown:
+    """Tests for IB Error 1102 handling — connectivity restored, data maintained.
+
+    Bug observed in production 2026-05-03 06:21–06:29 UTC: Error 1100 fired
+    at 06:21:46, immediately followed by 1102 ("data maintained") at 06:23:04.
+    Despite 1102 being explicit confirmation that connectivity was restored,
+    the bot continued sending false "IB DISCONNECTED" Telegram alerts at
+    06:24 and 06:26 because the 5-min Bug #66 cooldown blocked
+    ``ensure_connected`` from acknowledging the recovery.
+
+    Fix: when 1102 arrives, clear both the cooldown timer
+    (``_last_error_1100_time``) and the deferred reconnect flag
+    (``_needs_reconnect``). 1102 is IBKR telling us "you're fine, no action
+    needed" — honoring it is correct.
+    """
+
+    @pytest.fixture
+    def connector(self):
+        with patch("src.ibkr.connector.atexit"):
+            return IBKRConnector()
+
+    def test_1102_clears_last_error_1100_time(self, connector):
+        """``_last_error_1100_time`` is reset to 0.0 when 1102 arrives —
+        cancels the cooldown so the next ``ensure_connected`` can proceed."""
+        connector._last_error_1100_time = time.time()
+        connector._on_error(
+            reqId=-1,
+            errorCode=1102,
+            errorString="Connectivity between IBKR and TWS has been restored - data maintained.",
+            contract=None,
+        )
+        assert connector._last_error_1100_time == 0.0
+
+    def test_1102_clears_needs_reconnect_flag(self, connector):
+        """``_needs_reconnect`` is cleared when 1102 arrives — IBKR is telling
+        us the connection is fine; we should not force a reconnect."""
+        connector._needs_reconnect = True
+        connector._on_error(
+            reqId=-1,
+            errorCode=1102,
+            errorString="Connectivity between IBKR and TWS has been restored - data maintained.",
+            contract=None,
+        )
+        assert connector._needs_reconnect is False
+
+    def test_1102_clears_data_lost_flag(self, connector):
+        """Pre-existing behaviour: 1102 clears ``_data_lost_on_reconnect``."""
+        connector._data_lost_on_reconnect = True
+        connector._on_error(
+            reqId=-1,
+            errorCode=1102,
+            errorString="Connectivity between IBKR and TWS has been restored - data maintained.",
+            contract=None,
+        )
+        assert connector._data_lost_on_reconnect is False
+
+    def test_1100_then_1102_sequence_clears_all_state(self, connector):
+        """Realistic 1100→1102 flapping: after both errors the connector
+        should be in a clean state, not stuck in cooldown."""
+        connector.auto_reconnect = True
+        connector._reconnecting = False
+        connector._on_error(
+            reqId=-1,
+            errorCode=1100,
+            errorString="Connectivity lost",
+            contract=None,
+        )
+        assert connector._needs_reconnect is True
+        assert connector._last_error_1100_time > 0
+
+        connector._on_error(
+            reqId=-1,
+            errorCode=1102,
+            errorString="Connectivity restored - data maintained.",
+            contract=None,
+        )
+        assert connector._needs_reconnect is False
+        assert connector._last_error_1100_time == 0.0
+
+
+class TestEnsureConnectedDuringCooldownButAlive:
+    """Tests for ``ensure_connected`` short-circuit when cooldown is active
+    but the connection is actually alive.
+
+    Defense in depth for the 1102-clears-cooldown fix above. Even if the
+    1102 event handler hasn't run yet (race window), if
+    ``is_connection_alive()`` reports True during cooldown, we treat the
+    cooldown as expired (real recovery) and clear the flags.
+    """
+
+    @pytest.fixture
+    def connector(self):
+        with patch("src.ibkr.connector.atexit"):
+            return IBKRConnector()
+
+    def test_cooldown_short_circuits_when_connection_alive(self, connector):
+        """During the 5-min Bug #66 cooldown, if the connection is actually
+        alive, ``ensure_connected`` returns True and clears cooldown — no
+        false 'still disconnected' result, no false Telegram alert."""
+        connector._needs_reconnect = True
+        connector._last_error_1100_time = time.time()  # cooldown just started
+        with patch.object(connector, "is_connection_alive", return_value=True):
+            result = connector.ensure_connected()
+        assert result is True
+        assert connector._needs_reconnect is False
+        assert connector._last_error_1100_time == 0.0
+
+    def test_cooldown_blocks_when_connection_dead(self, connector):
+        """Inverse: if the connection is genuinely dead, the cooldown
+        still blocks reconnection attempts so we don't thrash a wedged
+        TWS during the post-1100 instability window."""
+        connector._needs_reconnect = True
+        connector._last_error_1100_time = time.time()
+        with patch.object(connector, "is_connection_alive", return_value=False):
+            result = connector.ensure_connected()
+        assert result is False
+        # Cooldown timer should still be active for next cycle to retry.
+        assert connector._needs_reconnect is True
+        assert connector._last_error_1100_time > 0

@@ -30,6 +30,7 @@ import pytest
 from paper_trader_v4 import (
     IBC_RESTART_AFTER_S,
     IBC_RESTART_COOLDOWN_S,
+    _ib_connection_transition,
     _in_reset_window,
     _should_attempt_ibc_restart,
 )
@@ -131,3 +132,54 @@ class TestShouldAttemptIbcRestart:
             in_reset_window=False,
         )
         assert ok is True
+
+
+class TestIbConnectionTransition:
+    """Tests for ``_ib_connection_transition`` — pure helper that decides
+    which Telegram alert to emit based on the user's last-known state.
+
+    Drives the main loop's IB-status notifications. The previous logic
+    compared ``is_connected`` (status-based, set only by disconnect events)
+    with ``ensure_connected()`` (return-based, can be False during the
+    cooldown window even when the connection is healthy). That mismatch
+    led to the 2026-05-03 incident: 3 false "IB DISCONNECTED" alerts
+    followed by no "IB RECONNECTED" — because the status never actually
+    changed.
+
+    The fix tracks what the user has been told (``last_notified``) and
+    only fires when that mental model needs to be reconciled with the
+    current usability.
+    """
+
+    def test_first_call_connected_does_not_notify(self) -> None:
+        """No prior state, currently connected: no alert (initial state)."""
+        result = _ib_connection_transition(last_notified=None, currently_usable=True)
+        assert result is None
+
+    def test_first_call_disconnected_does_not_notify(self) -> None:
+        """No prior state, currently disconnected: no alert. The first
+        observation establishes the baseline; the user does not need a
+        startup message saying 'IB is currently down' — startup banners
+        already carry that info."""
+        result = _ib_connection_transition(last_notified=None, currently_usable=False)
+        assert result is None
+
+    def test_connected_to_disconnected_emits_disconnected(self) -> None:
+        """User was last told 'connected'; now usability is False → alert."""
+        result = _ib_connection_transition(last_notified="connected", currently_usable=False)
+        assert result == "disconnected"
+
+    def test_disconnected_to_connected_emits_reconnected(self) -> None:
+        """User was last told 'disconnected'; now usable → reconnected alert."""
+        result = _ib_connection_transition(last_notified="disconnected", currently_usable=True)
+        assert result == "reconnected"
+
+    def test_steady_connected_no_notification(self) -> None:
+        """User already informed of healthy connection, still healthy."""
+        result = _ib_connection_transition(last_notified="connected", currently_usable=True)
+        assert result is None
+
+    def test_steady_disconnected_no_notification(self) -> None:
+        """User already informed of bad connection, still bad — no spam."""
+        result = _ib_connection_transition(last_notified="disconnected", currently_usable=False)
+        assert result is None

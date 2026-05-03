@@ -185,6 +185,43 @@ def _in_reset_window(now_utc: datetime) -> bool:
     return start_minutes <= now_minutes < end_minutes
 
 
+def _ib_connection_transition(
+    last_notified: str | None,
+    currently_usable: bool,
+) -> str | None:
+    """Decide which IB-status Telegram alert to emit, given user's last
+    known state and current connection usability.
+
+    Args:
+        last_notified: ``"connected"``, ``"disconnected"``, or ``None`` if
+            the bot has not yet sent any IB-status alert this run.
+        currently_usable: Whether the connection is healthy *right now* —
+            evaluated via ``ensure_connected`` (which short-circuits on
+            ``is_connection_alive`` during cooldown).
+
+    Returns:
+        ``"disconnected"`` if a DISCONNECTED Telegram should fire,
+        ``"reconnected"`` if a RECONNECTED Telegram should fire, ``None``
+        when the user's mental model already matches reality.
+
+    The function exists to fix the 2026-05-03 incident where the previous
+    logic (``was_connected = is_connected``, ``now_connected = ensure_connected()``)
+    fired three false DISCONNECTED alerts while the connection was alive
+    and never fired the matching RECONNECTED, because ``is_connected`` is
+    status-based and only flips on actual disconnect events — not on
+    cooldown-blocked reconnect attempts.
+    """
+    if last_notified is None:
+        # First observation establishes baseline. Caller initialises
+        # ``last_notified`` from current state without notifying.
+        return None
+    if last_notified == "connected" and not currently_usable:
+        return "disconnected"
+    if last_notified == "disconnected" and currently_usable:
+        return "reconnected"
+    return None
+
+
 def _should_attempt_ibc_restart(
     *,
     connector: Any,
@@ -551,6 +588,11 @@ class PaperTraderV4:
         # process. After an actual IBC RESTART, TWS comes back fresh and the
         # bot reconnects on the next cycle.
         self._last_ibc_restart_ts: float = 0.0
+
+        # IB-status notification state-tracker. ``None`` until the first
+        # cycle establishes a baseline; after that it stays in sync with
+        # what the user has been told. Drives `_ib_connection_transition`.
+        self._ib_last_notified_state: str | None = None
 
         # V4-DB reconciliation counters + startup check (spec §7.2)
         self._cycles_since_reconcile = 0
@@ -1324,21 +1366,35 @@ class PaperTraderV4:
             # Bug #66: ensure_connected() has built-in 1100 cooldown (5 min) to
             # avoid reconnecting during TWS instability post-reset. The cooldown
             # lives in the connector so ALL callers (here + IB entry dispatch)
-            # respect it. If cooldown is active, ensure_connected() returns False
-            # immediately without blocking.
+            # respect it. If cooldown is active and the connection is alive
+            # (1102 already arrived), ensure_connected() short-circuits and
+            # returns True — no phantom DISCONNECTED alerts.
             if self._ib_executor is not None and not in_reset_window:
-                was_connected = self._ib_executor.is_connected
-                now_connected = self._ib_executor.ensure_connected()
-                if was_connected and not now_connected:
-                    self._logger.warning("IB disconnected — entries will be paper-only this cycle")
-                    self.telegram.send(
-                        "<b>IB DISCONNECTED</b>\n\n"
-                        "Entries will be paper-only until reconnected.\n"
-                        "Check TWS is running and API port is open."
+                currently_usable = self._ib_executor.ensure_connected()
+                # Initialise notification baseline on the first cycle.
+                if self._ib_last_notified_state is None:
+                    self._ib_last_notified_state = (
+                        "connected" if currently_usable else "disconnected"
                     )
-                elif not was_connected and now_connected:
-                    self._logger.info("IB reconnected successfully")
-                    self.telegram.send("<b>IB RECONNECTED</b>")
+                else:
+                    transition = _ib_connection_transition(
+                        last_notified=self._ib_last_notified_state,
+                        currently_usable=currently_usable,
+                    )
+                    if transition == "disconnected":
+                        self._logger.warning(
+                            "IB disconnected — entries will be paper-only this cycle"
+                        )
+                        self.telegram.send(
+                            "<b>IB DISCONNECTED</b>\n\n"
+                            "Entries will be paper-only until reconnected.\n"
+                            "Check TWS is running and API port is open."
+                        )
+                        self._ib_last_notified_state = "disconnected"
+                    elif transition == "reconnected":
+                        self._logger.info("IB reconnected successfully")
+                        self.telegram.send("<b>IB RECONNECTED</b>")
+                        self._ib_last_notified_state = "connected"
 
                 # Escalation: if ensure_connected() has been failing for
                 # >IBC_RESTART_AFTER_S, send RESTART to IBC's CommandServer.
