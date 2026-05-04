@@ -19,11 +19,9 @@ LOGS = {
     "dashboard_stderr": BASE / "logs" / "dashboard_stderr.log",
 }
 PAPER_STATE = BASE / "data" / "paper_trading_v4.json"
-HEARTBEATS = {
-    "paper_v4": BASE / "data" / "heartbeat_v4.json",
-    "telegram": BASE / "data" / "heartbeat_telegram.json",
-    "dashboard": BASE / "data" / "heartbeat_dashboard.json",
-}
+# Producer keys understood by ``src.utils.heartbeats.read_heartbeat`` —
+# StateStore-backed since v3.133.0 (was raw JSON files in /data pre-migration).
+HEARTBEAT_PRODUCERS = ("paper_v4", "telegram", "dashboard")
 
 ITERATIONS = 20
 INTERVAL_SEC = 30 * 60  # 30 minutes
@@ -104,28 +102,29 @@ def get_paper_positions() -> dict:
 
 
 def check_heartbeats() -> dict:
-    """Check daemon heartbeats for staleness."""
+    """Check daemon heartbeats for staleness via the StateStore-backed reader."""
+    from src.utils.heartbeats import read_heartbeat
+
     now = datetime.now(tz=UTC)
     result = {}
-    for name, path in HEARTBEATS.items():
+    for producer in HEARTBEAT_PRODUCERS:
         try:
-            if not path.exists():
-                result[name] = "MISSING"
+            data = read_heartbeat(producer)
+            if data is None:
+                result[producer] = "MISSING"
                 continue
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
             ts_str = data.get("timestamp") or data.get("last_heartbeat", "")
             if ts_str:
                 ts = datetime.fromisoformat(ts_str)
                 age_sec = (now - ts).total_seconds()
                 if age_sec > 600:  # 10 min stale
-                    result[name] = f"STALE ({age_sec / 60:.0f}min)"
+                    result[producer] = f"STALE ({age_sec / 60:.0f}min)"
                 else:
-                    result[name] = f"OK ({age_sec:.0f}s ago)"
+                    result[producer] = f"OK ({age_sec:.0f}s ago)"
             else:
-                result[name] = "NO_TIMESTAMP"
+                result[producer] = "NO_TIMESTAMP"
         except Exception as e:
-            result[name] = f"ERROR: {e}"
+            result[producer] = f"ERROR: {e}"
     return result
 
 

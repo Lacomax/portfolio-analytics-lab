@@ -6,7 +6,8 @@ Serves a static HTML shell + JavaScript app that fetches /api/data (JSON)
 and renders all dashboard sections in the browser. Auto-refreshes every 60s
 via lightweight JSON fetch (~15-50KB) instead of full HTML (~556KB).
 
-Reads paper_trading_v4.json, heartbeat_v4.json, v4_signals.json on every request.
+Reads ``data/paper_trading_v4.json`` directly + the IB heartbeat via the
+shared ``src.utils.ib_status`` module (StateStore-backed since v3.133.0).
 Fetches OHLCV candles from Yahoo for open positions (5-min cache).
 
 Usage:
@@ -36,8 +37,9 @@ from src.utils.file_io import safe_read_json
 DATA_DIR = PROJECT_ROOT / "data"
 STATE_FILE = DATA_DIR / "paper_trading_v4.json"
 SIGNALS_FILE = DATA_DIR / "v4_signals.json"
-V4_HEARTBEAT_FILE = DATA_DIR / "heartbeat_v4.json"
-HEARTBEAT_FILE = DATA_DIR / "heartbeat_dashboard.json"
+# Heartbeats — IB read via ``check_ib_heartbeat()`` from ``src.utils.ib_status``;
+# dashboard writes its own via ``write_heartbeat("dashboard", ...)``. Both
+# StateStore-backed since v3.133.0; no module-level path constants needed.
 
 _STATIC_DIR = Path(__file__).parent / "dashboard_static"
 
