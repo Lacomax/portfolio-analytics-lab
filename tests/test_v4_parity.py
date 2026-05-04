@@ -724,10 +724,6 @@ class TestStateRoundTrip:
             patch("paper_trader_v4.CircuitBreakerManager"),
             patch("paper_trader_v4.STATE_FILE", state_file),
             patch(
-                "paper_trader_v4.HEARTBEAT_FILE",
-                state_file.parent / "heartbeat_v4.json",
-            ),
-            patch(
                 "paper_trader_v4.DECISIONS_FILE",
                 state_file.parent / "v4_decisions.jsonl",
             ),
@@ -1148,12 +1144,10 @@ class TestFilePaths:
         assert "v4" in str(STATE_FILE), f"STATE_FILE should contain 'v4': {STATE_FILE}"
         assert "v3" not in str(STATE_FILE), f"STATE_FILE should NOT contain 'v3': {STATE_FILE}"
 
-    def test_v4_heartbeat_file_path(self):
-        """V4 should use heartbeat_v4.json, not v3."""
-        from paper_trader_v4 import HEARTBEAT_FILE
-
-        assert "v4" in str(HEARTBEAT_FILE)
-        assert "v3" not in str(HEARTBEAT_FILE)
+    # test_v4_heartbeat_file_path removed v3.137.2: HEARTBEAT_FILE constant
+    # was deleted along with the dead StateManager.heartbeat_file parameter
+    # — heartbeats are StateStore-backed (data/state/heartbeat/paper_v4.json)
+    # via src.utils.heartbeats since v3.133.0; no module-level path needed.
 
     def test_v4_decisions_file_path(self):
         """V4 should use v4_decisions.jsonl, not v3."""
@@ -1173,27 +1167,24 @@ class TestFilePaths:
         """All v4 file paths should be distinct from each other."""
         from paper_trader_v4 import (
             DECISIONS_FILE,
-            HEARTBEAT_FILE,
             SIGNALS_FILE,
             STATE_FILE,
         )
 
         paths = [
             str(STATE_FILE),
-            str(HEARTBEAT_FILE),
             str(DECISIONS_FILE),
             str(SIGNALS_FILE),
         ]
-        assert len(set(paths)) == 4, f"Duplicate paths found: {paths}"
+        assert len(set(paths)) == 3, f"Duplicate paths found: {paths}"
 
     def test_v4_paths_use_data_directory(self):
         """All v4 file paths should be in the data/ directory."""
         from paper_trader_v4 import (
             DECISIONS_FILE,
-            HEARTBEAT_FILE,
             SIGNALS_FILE,
             STATE_FILE,
         )
 
-        for path in [STATE_FILE, HEARTBEAT_FILE, DECISIONS_FILE, SIGNALS_FILE]:
+        for path in [STATE_FILE, DECISIONS_FILE, SIGNALS_FILE]:
             assert "data" in str(path), f"Path should be in data/: {path}"

@@ -949,12 +949,13 @@ class DaemonConfig:
 
 @dataclass
 class PathsConfig:
+    # heartbeat_file removed v3.137.2 — heartbeats are StateStore-backed via
+    # src.utils.heartbeats since v3.133.0; no longer driven by config.
     data_dir: Path
     logs_dir: Path
     state_file: Path
     signals_file: Path
     decisions_file: Path
-    heartbeat_file: Path
     watchlist_file: Path
     kill_switch_file: Path
 

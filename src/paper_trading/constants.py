@@ -28,8 +28,9 @@ from src.config import get_config
 _cfg = get_config()
 
 # --- V4 FILE PATHS (separate from v3 for coexistence) ---
+# Heartbeat removed (v3.137.2): writes go via src.utils.heartbeats which is
+# StateStore-backed since v3.133.0; no filesystem path needed at this layer.
 STATE_FILE = Path("data/paper_trading_v4.json")
-HEARTBEAT_FILE = Path("data/heartbeat_v4.json")
 DECISIONS_FILE = Path("data/v4_decisions.jsonl")
 SIGNALS_FILE = Path("data/v4_signals.json")
 KILL_SWITCH_FILE = _cfg.paths.kill_switch_file

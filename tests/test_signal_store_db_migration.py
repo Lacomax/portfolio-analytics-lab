@@ -45,7 +45,6 @@ def test_save_signals_writes_to_db(db: TradingDB, tmp_path: Path) -> None:
     """Verify save_signals writes scanned signals to db.signals."""
     sm = StateManager(
         state_file=tmp_path / "paper_trading_v4.json",
-        heartbeat_file=tmp_path / "heartbeat_v4.json",
         decisions_file=tmp_path / "v4_decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,
@@ -96,7 +95,6 @@ def test_save_signals_invalid_signal_rejected(db: TradingDB, tmp_path: Path) -> 
     """Verify invalid signals are rejected and logged."""
     sm = StateManager(
         state_file=tmp_path / "paper_trading_v4.json",
-        heartbeat_file=tmp_path / "heartbeat_v4.json",
         decisions_file=tmp_path / "v4_decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,
@@ -172,7 +170,6 @@ def test_save_signals_handles_real_scanner_dict(db: TradingDB, tmp_path: Path) -
     """_SignalAdapter must accept scanner output: entry_price, no timestamp/confidence/recommendation."""
     sm = StateManager(
         state_file=tmp_path / "paper_trading_v4.json",
-        heartbeat_file=tmp_path / "heartbeat_v4.json",
         decisions_file=tmp_path / "v4_decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,
@@ -198,7 +195,6 @@ def test_save_signals_routes_extras_to_components(db: TradingDB, tmp_path: Path)
     """Extra scanner fields (portfolio_flags, regime_ok, volume_mult) go to components dict."""
     sm = StateManager(
         state_file=tmp_path / "paper_trading_v4.json",
-        heartbeat_file=tmp_path / "heartbeat_v4.json",
         decisions_file=tmp_path / "v4_decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,
@@ -230,7 +226,6 @@ def test_save_signals_strips_private_cache_keys(db: TradingDB, tmp_path: Path) -
     """Private keys (prefixed _) such as _cache_time must not appear in components."""
     sm = StateManager(
         state_file=tmp_path / "paper_trading_v4.json",
-        heartbeat_file=tmp_path / "heartbeat_v4.json",
         decisions_file=tmp_path / "v4_decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,

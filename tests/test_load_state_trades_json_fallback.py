@@ -27,7 +27,6 @@ from src.persistence.trading_db.dtos import SnapshotRow, TradeRow
 def _build_state_manager(tmp_path: Path, db: TradingDB) -> StateManager:
     return StateManager(
         state_file=tmp_path / "paper_trading_v4.json",
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,

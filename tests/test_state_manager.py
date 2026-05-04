@@ -34,7 +34,6 @@ def state_paths(tmp_path: Path) -> dict[str, Path]:
     """Create temporary paths for all state files."""
     return {
         "state_file": tmp_path / "state.json",
-        "heartbeat_file": tmp_path / "heartbeat.json",
         "decisions_file": tmp_path / "decisions.jsonl",
         "signals_file": tmp_path / "signals.json",
     }
@@ -45,7 +44,6 @@ def sm(state_paths: dict[str, Path]) -> StateManager:
     """Create a StateManager with temporary file paths."""
     return StateManager(
         state_file=state_paths["state_file"],
-        heartbeat_file=state_paths["heartbeat_file"],
         decisions_file=state_paths["decisions_file"],
         signals_file=state_paths["signals_file"],
     )
@@ -1013,7 +1011,6 @@ class TestLoadStateFromDB:
         """StateManager wired to a TradingDB instance."""
         return StateManager(
             state_file=tmp_path / "paper_trading_v4.json",
-            heartbeat_file=tmp_path / "heartbeat.json",
             decisions_file=tmp_path / "decisions.jsonl",
             signals_file=tmp_path / "signals.json",
             trading_db=db,
@@ -1185,7 +1182,6 @@ class TestLoadStateFromDB:
         state_paths["state_file"].write_text(json.dumps(sample_state), encoding="utf-8")
         sm_json = StateManager(
             state_file=state_paths["state_file"],
-            heartbeat_file=state_paths["heartbeat_file"],
             decisions_file=state_paths["decisions_file"],
             signals_file=state_paths["signals_file"],
             # trading_db intentionally omitted
@@ -1222,7 +1218,6 @@ class TestSaveStateDB:
 
         sm = StateManager(
             state_file=tmp_path / "paper_trading_v4.json",
-            heartbeat_file=tmp_path / "heartbeat.json",
             decisions_file=tmp_path / "decisions.jsonl",
             signals_file=tmp_path / "signals.json",
             trading_db=db,
@@ -1255,7 +1250,6 @@ class TestSaveStateDB:
 
         sm = StateManager(
             state_file=tmp_path / "paper_trading_v4.json",
-            heartbeat_file=tmp_path / "heartbeat.json",
             decisions_file=tmp_path / "decisions.jsonl",
             signals_file=tmp_path / "signals.json",
             trading_db=db,
@@ -1310,7 +1304,6 @@ class TestLoadStateTradesKelly:
         )
         sm = StateManager(
             state_file=tmp_path / "paper_trading_v4.json",
-            heartbeat_file=tmp_path / "heartbeat.json",
             decisions_file=tmp_path / "decisions.jsonl",
             signals_file=tmp_path / "signals.json",
             trading_db=db,
@@ -1361,7 +1354,6 @@ class TestLoadStateTradesKelly:
         )
         sm = StateManager(
             state_file=tmp_path / "paper_trading_v4.json",
-            heartbeat_file=tmp_path / "heartbeat.json",
             decisions_file=tmp_path / "decisions.jsonl",
             signals_file=tmp_path / "signals.json",
             trading_db=db,

@@ -153,7 +153,6 @@ def test_write_heartbeat_includes_ib_positions(tmp_path: Path, monkeypatch):
 
     sm = StateManager(
         state_file=tmp_path / "state.json",
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         logger_instance=MagicMock(),

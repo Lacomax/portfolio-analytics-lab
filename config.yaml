@@ -782,7 +782,8 @@ paths:
   state_file: "data/paper_trading_v4.json"
   signals_file: "data/v4_signals.json"
   decisions_file: "data/v4_decisions.jsonl"
-  heartbeat_file: "data/heartbeat_v4.json"
+  # heartbeat_file removed v3.137.2 — now StateStore-backed
+  # (data/state/heartbeat/<producer>.json), driven by src.utils.heartbeats.
   watchlist_file: "data/validated_watchlist.json"
   kill_switch_file: "STOP_TRADING"
 

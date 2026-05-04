@@ -73,9 +73,11 @@ class StateManager:
     Handles save/load of portfolio state to JSON files, decision logging
     to JSONL, signal saving, heartbeat writing, and periodic cleanup.
 
+    Heartbeats are written via ``src.utils.heartbeats.write_heartbeat`` —
+    StateStore-backed, no filesystem path needed at this layer.
+
     Args:
         state_file: Path to main state JSON file.
-        heartbeat_file: Path to heartbeat JSON file.
         decisions_file: Path to decisions JSONL file.
         signals_file: Path to signals JSON file.
         logger_instance: Logger to use (defaults to module logger).
@@ -84,14 +86,12 @@ class StateManager:
     def __init__(
         self,
         state_file: Path,
-        heartbeat_file: Path,
         decisions_file: Path,
         signals_file: Path,
         logger_instance: logging.Logger | None = None,
         trading_db: TradingDB | None = None,
     ):
         self.state_file = state_file
-        self.heartbeat_file = heartbeat_file
         self.decisions_file = decisions_file
         self.signals_file = signals_file
         self._logger = logger_instance or logger

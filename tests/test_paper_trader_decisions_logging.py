@@ -26,7 +26,6 @@ def state_manager(tmp_path: Path, db: TradingDB) -> StateManager:
     """Create a StateManager with DB configured."""
     return StateManager(
         state_file=tmp_path / "paper_trading_v4.json",
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "v4_decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,

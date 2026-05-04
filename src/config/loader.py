@@ -401,7 +401,6 @@ class Config:
             state_file=PROJECT_ROOT / p.get("state_file", "data/paper_trading_v4.json"),
             signals_file=PROJECT_ROOT / p.get("signals_file", "data/v4_signals.json"),
             decisions_file=PROJECT_ROOT / p.get("decisions_file", "data/v4_decisions.jsonl"),
-            heartbeat_file=PROJECT_ROOT / p.get("heartbeat_file", "data/heartbeat_v4.json"),
             watchlist_file=PROJECT_ROOT / p.get("watchlist_file", "data/validated_watchlist.json"),
             kill_switch_file=PROJECT_ROOT / p.get("kill_switch_file", "STOP_TRADING"),
         )

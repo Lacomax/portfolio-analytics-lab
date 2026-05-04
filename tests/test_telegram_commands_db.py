@@ -118,7 +118,6 @@ async def test_cmd_status_reads_from_db(
     state_file = tmp_path / "state.json"
     sm = StateManager(
         state_file=state_file,
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=seeded_db,
@@ -179,7 +178,6 @@ async def test_cmd_positions_reads_from_db(
     state_file = tmp_path / "state.json"
     sm = StateManager(
         state_file=state_file,
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=seeded_db,
@@ -489,7 +487,6 @@ async def test_cmd_close_validates_against_db(
     state_file = tmp_path / "state.json"
     sm = StateManager(
         state_file=state_file,
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=seeded_db,

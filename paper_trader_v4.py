@@ -71,7 +71,6 @@ from src.market_data.hybrid_fetcher import HybridFetcher, get_hybrid_fetcher
 # Paper trading module imports
 from src.paper_trading.constants import (
     DECISIONS_FILE,
-    HEARTBEAT_FILE,
     HEARTBEAT_INTERVAL,
     KILL_SWITCH_FILE,
     KILL_SWITCH_SLEEP_SECONDS,
@@ -442,9 +441,10 @@ class PaperTraderV4:
 
         self.initial_capital = initial_capital
 
-        # V4 state files (separate from v3)
+        # V4 state files (separate from v3). Heartbeat is StateStore-backed
+        # via src.utils.heartbeats.write_heartbeat("paper_v4", ...) — no
+        # filesystem path is needed at this layer.
         self.state_file = STATE_FILE
-        self.heartbeat_file = HEARTBEAT_FILE
         self.decisions_file = DECISIONS_FILE
         self.signals_file = SIGNALS_FILE
 
@@ -496,7 +496,6 @@ class PaperTraderV4:
         # State Manager (Phase 5)
         self._state_manager = StateManager(
             state_file=STATE_FILE,
-            heartbeat_file=HEARTBEAT_FILE,
             decisions_file=DECISIONS_FILE,
             signals_file=SIGNALS_FILE,
             logger_instance=self._logger,

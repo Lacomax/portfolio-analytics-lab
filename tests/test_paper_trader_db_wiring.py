@@ -112,7 +112,6 @@ def test_validate_portfolio_integrity_no_silent_clip(tmp_path: Path) -> None:
 
     sm = StateManager(
         state_file=tmp_path / "state.json",
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
     )
@@ -161,7 +160,6 @@ def test_scan_cycle_writes_snapshot(db: TradingDB, tmp_path: Path) -> None:
     # Create StateManager with trading_db wiring
     sm = StateManager(
         state_file=tmp_path / "state.json",
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,
@@ -212,7 +210,6 @@ def test_transactional_rollback_on_mid_scan_error(db: TradingDB, tmp_path: Path)
 
     sm = StateManager(
         state_file=tmp_path / "state.json",
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=db,

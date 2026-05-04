@@ -23,7 +23,6 @@ def seeded_db_with_json(trading_db: TradingDB, tmp_path: Path) -> tuple[TradingD
     state_file = tmp_path / "paper_trading_v4.json"
     sm = StateManager(
         state_file=state_file,
-        heartbeat_file=tmp_path / "heartbeat.json",
         decisions_file=tmp_path / "decisions.jsonl",
         signals_file=tmp_path / "signals.json",
         trading_db=trading_db,
