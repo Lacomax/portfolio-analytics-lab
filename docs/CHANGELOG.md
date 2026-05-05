@@ -5,6 +5,85 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.138.0 — IBC supervisor hard-kill fallback (PR #61) — 2026-05-05
+
+Final tier of the IB-recovery escalation ladder. Production incident
+2026-05-05 06:52-07:59 UTC (67 min downtime) demonstrated that PR #57's
+soft RESTART path cannot un-stick IBC when IBC itself is wedged on a
+Java AWT modal dialog ("Unrecognized Username or Password" — IbcAlpha/IBC
+issue #345). The CommandServer thread either times out or queues the
+RESTART command behind the dialog. Manual operator intervention
+(clicking OK on the dialog) was required.
+
+This release adds an OS-level kill+relaunch fallback. Test count:
+4,110 dev-loop (up from 4,088).
+
+**Incident timeline (2026-05-05):**
+- `06:52:16 UTC` — TWS session-renewal triggers "Re-login is required" dialog.
+- `06:52:17 UTC` — IBC clicks Re-login but doesn't fill credentials → "Unrecognized Username or Password" dialog. JVM AWT thread blocked.
+- `07:03 CEST` — PR #58 state-tracker fires ONE correct "IB DISCONNECTED" Telegram.
+- `07:07 CEST` — PR #57 supervisor sends RESTART → CommandServer **TIMEOUT**.
+- `07:40 CEST` — Second RESTART attempt → "ERROR RESTART already in progress" (queued behind the dialog, never executes).
+- `07:57:50 CEST` — Operator manually clicks OK on the dialog.
+- `07:59:01 CEST` — IBC re-types credentials, login completes.
+
+**PR merged:**
+- **PR #61** — `feat(ibc-supervisor): hard-kill fallback when CommandServer wedges`. Three pieces:
+
+  1. **`src/utils/ibc_hardkill.py` (NEW)**: `psutil`-based discovery + kill of TWS/IBC JVM processes. Strict filter on process name (`tws.exe` / `javaw.exe` / `java.exe`) AND command line (`Jts` or `IBC.jar`) — never kills unrelated JVMs. SIGTERM-then-SIGKILL escalation. `subprocess.Popen` of `StartTWS.bat` for relaunch, fire-and-forget. Refuses to relaunch if zero processes were killed (avoids spawning a second IBC into a healthy one).
+
+  2. **`paper_trader_v4.py`** — new constants `IBC_HARDKILL_AFTER_S=900` (15 min) and `IBC_HARDKILL_COOLDOWN_S=3600` (60 min). New pure helper `_should_attempt_hard_kill()` with `soft_restart_failures>=1` gate so the gentle path always runs first. New state vars `_ibc_softrestart_failures` (incremented on each `restart_ibc()` False, reset on success or reconnect) and `_last_hardkill_ts`. New method `_maybe_hard_kill_ibc()` called once per cycle right after `_maybe_restart_ibc_via_command_server()`.
+
+  3. **Telegram messages**: "IBC RESTART FAILED" now mentions hard-kill threshold. New "IBC HARD-KILL triggered" / "IBC HARD-KILL FAILED" critical messages.
+
+**Final escalation ladder (worst-case):**
+```
+T+0:00   Disconnect detected           → IB DISCONNECTED tele (PR #58)
+T+5:00   Soft RESTART                  → IBC RESTART tele (PR #57)
+T+15:00  Hard-kill JVM + StartTWS.bat  → IBC HARD-KILL tele (PR #61)
+T+15:30  TWS back up                   → IB RECONNECTED tele
+```
+
+**Tests:** 22 new (15 hardkill module + 7 predicate). Full suite 4,110
+passed. ruff / mypy --strict / pyright strict all clean. `psutil` is the
+only new dep usage at this layer (already present in requirements.txt).
+
+**Bug prevention:**
+- **#212**: IBC's CommandServer is **not** a reliable recovery channel
+  when IBC is wedged on a modal AWT dialog. The RESTART command will
+  time out OR queue behind the dialog ("ERROR RESTART already in
+  progress" on subsequent attempts). The fix is OS-level kill, not
+  more polite signalling.
+- **#213**: Soft escalation must always run before hard escalation.
+  Implementation: `soft_restart_failures>=1` gate on the hard-kill
+  predicate. Reset the counter on every successful reconnect; otherwise
+  a stale failure count from yesterday's outage triggers a spurious
+  hard-kill on today's clean restart.
+
+## v3.137.2 — Heartbeat StateStore migration cleanup (PRs #59, #60) — 2026-05-04
+
+Two complementary cleanup PRs identified in the 2026-05-03 documentation
+audit. Net diff: **-33 LOC** across 20 files. Closes the dead-reference
+chain left over from the v3.133.0 StateStore migration.
+
+**PR #59** — `refactor(scripts): heartbeat reads via StateStore`:
+
+- `scripts/serve_dashboard.py`: deleted two dead module-level constants (`V4_HEARTBEAT_FILE`, `HEARTBEAT_FILE`) — never referenced; the dashboard reads IB heartbeat via `check_ib_heartbeat()` (already StateStore-backed) and writes its own via `write_heartbeat("dashboard", ...)`.
+- `scripts/monitor_loop.py`: replaced `HEARTBEATS` dict (raw paths to `data/heartbeat_*.json`, of which `heartbeat_v4.json` no longer exists post-migration — `paper_v4` was returning `MISSING` on every poll) with `HEARTBEAT_PRODUCERS = ("paper_v4", "telegram", "dashboard")` + delegation to `src.utils.heartbeats.read_heartbeat`. Empirically validated: now returns `OK (Ns ago)` for all three producers.
+
+**PR #60** — `refactor(state-manager): remove dead heartbeat_file param + constant`:
+
+- `src/paper_trading/state_manager.py`: dropped `heartbeat_file: Path` parameter + `self.heartbeat_file = heartbeat_file` line. Stored but never read since v3.133.0; all heartbeat writes go via `src.utils.heartbeats.write_heartbeat`.
+- `src/paper_trading/constants.py`: dropped `HEARTBEAT_FILE = Path("data/heartbeat_v4.json")` constant.
+- `paper_trader_v4.py`: dropped the import + the unused `self.heartbeat_file = HEARTBEAT_FILE` + the `heartbeat_file=` kwarg.
+- `src/config/dataclasses.py` + `src/config/loader.py`: dropped `Paths.heartbeat_file` (zero readers across `src/`, `scripts/`, `paper_trader_v4.py`, `daemon_watchdog.py`).
+- `config.yaml`: dropped `paths.heartbeat_file` key.
+- 11 test files: dropped 25 occurrences of `heartbeat_file=tmp_path / "heartbeat.json"` kwarg from StateManager fixtures + the `state_paths["heartbeat_file"]` dict entry.
+- `tests/test_v4_parity.py`: rewrote 3 tests that asserted on `HEARTBEAT_FILE` constant + dropped a patch in the trader-with-mocks helper.
+
+Both PRs maintained 4,088 tests passing. ruff / mypy --strict / pyright
+strict all clean.
+
 ## v3.137.1 — IB Error 1102 cancels Bug #66 cooldown + state-tracker for connection notifications (PR #58) — 2026-05-03
 
 Fix-up release after a production incident on 2026-05-03 06:21-06:29 UTC produced three
