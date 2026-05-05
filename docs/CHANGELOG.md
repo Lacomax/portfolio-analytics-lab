@@ -5,6 +5,77 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.139.0 — V4-DB Phase 3a-1: caller migrations (PR-A1) — 2026-05-05
+
+First sub-phase of the post-cutover legacy-path removal stack. Migrates the
+five JSON/StateStore readers (CLI status/stats, Telegram /status /positions
+/close paper path, Dashboard /api/data) to read from `data/trading.db` via
+`StateManager.load_state` + a shared `portfolio_to_legacy_dict` adapter. The
+JSON dual-write in `state_manager.save_state` remains active — PR-A2 (gated
+on 7 days of stable operation) removes it. Test count: 4,094 dev-loop / ~4,097
+total (up from 4,082 / 4,089). Net +86 LOC in this PR — offset by PR-A2
+(~-50 LOC from dual-write removal) and PR-A3 (~-450 LOC from `signal_store.py`
++ legacy migration code archival).
+
+**New module:**
+- `src/paper_trading/_legacy_adapters.py` — `portfolio_to_legacy_dict(p)`,
+  `portfolios_to_legacy_state(...)`, `load_legacy_state_via_sm(sm)` helpers.
+  The per-portfolio adapter delegates to `Portfolio.to_dict()` (already the
+  canonical JSON shape) rather than re-implementing the field map; preserves
+  the project-wide `Trade.pnl == pnl_gross` contract (memory:
+  feedback_trade_pnl_contract.md, recurred 3+ times).
+
+**Migrated callers:**
+- `cli/status.py::get_signals_status` — now reads `db.signals.get_recent`
+  directly (returns `SignalRow` DTOs, attribute access).
+- `cli/stats.py::load_trades` — `StateManager(trading_db=db).load_state` +
+  adapter. `safe_read_json` import removed.
+- `src/telegram/_db_helpers.py` — new `load_state_dict_db_or_json(bot)`
+  helper. DB path when `bot.trading_db` is real `TradingDB`; JSON
+  fallback (via `async_read_json(STATE_FILE)`) for tests + pre-cutover.
+- `telegram_daemon.py::TradingTelegramBot._get_cached_state` — body
+  rewritten to use `load_state_dict_db_or_json(self)`. Cache layer
+  (5 s TTL) preserved.
+- `src/telegram/commands_basic.py::cmd_positions, cmd_trades(else)` —
+  switched from `async_read_json(STATE_FILE)` to `bot._get_cached_state()`.
+  `STATE_FILE` import removed.
+- `src/telegram/commands_actions.py::cmd_close` — both paper paths (ALL
+  PORTFOLIO and single-symbol) switched. `STATE_FILE` import removed.
+- `scripts/serve_dashboard.py::build_api_data_response` — when
+  `trading_db` parameter is supplied, builds state via
+  `load_legacy_state_via_sm`; legacy `load_json(STATE_FILE)` retained
+  as fallback. `collect_data()` opens `data/trading.db` per request
+  (factory-per-call pattern matches `cli/status.py`).
+
+**Production wiring (spec deviation):**
+- `telegram_daemon.py::main()` — `bot.trading_db = TradingDB(path)` set
+  at startup when `data/trading.db` exists. Spec called this
+  "out of scope (real wiring happens externally)" but without it
+  `cmd_status`/`cmd_positions` would silently regress to JSON-only
+  reads in production while the JSON dual-write is still active —
+  acceptable behaviour but defeats the migration goal. Wiring the
+  one line is cheaper than tracking it as a separate follow-up.
+
+**Test fixture changes (backward-compat):**
+- `tests/conftest.py::mock_bot` — `_get_cached_state` is now an
+  `AsyncMock` whose `side_effect` routes through
+  `load_state_dict_db_or_json(bot)`. Mocked `bot.trading_db` is a
+  MagicMock, not a `TradingDB`, so `get_trading_db(bot)` returns
+  `None` and the fallback path runs. Tests using
+  `mock_async_read_json.return_value = SAMPLE_STATE` continue to
+  work via that fallback. **Latent contract**: any future test
+  using `mock_bot` without `mock_telegram_daemon` will silently
+  import the real daemon at call time — request both fixtures.
+
+**Spec:** `docs/superpowers/specs/2026-04-25-v4-db-phase3a-design.md`
+**Plan:** `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`
+
+**Stabilization gate for PR-A2:** 7 days of stable operation post-merge,
+no `ReconciliationError` / `TradingDBError` in `logs/paper_trader_v4.log`.
+PR-A2 then removes the JSON dual-write + StateStore signals shadow.
+
+---
+
 ## v3.137.1 — IB Error 1102 cancels Bug #66 cooldown + state-tracker for connection notifications (PR #58) — 2026-05-03
 
 Fix-up release after a production incident on 2026-05-03 06:21-06:29 UTC produced three

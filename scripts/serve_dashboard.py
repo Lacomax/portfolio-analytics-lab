@@ -394,21 +394,33 @@ def build_api_data_response(
     """Assemble the /api/data JSON payload.
 
     Args:
-        trading_db: Phase 3 hook for DB-authoritative reads. In Phase 2 the
-            JSON shadow (written atomically with DB by save_state) is still
-            the authoritative read source. This parameter is accepted for
-            forward-compatibility and is currently unused.
-        state_path: Override path for the portfolio state JSON. Defaults to
-            the module-level STATE_FILE constant. Primarily for test
-            isolation.
+        trading_db: When supplied, state is loaded from V4-DB via
+            ``load_legacy_state_via_sm`` (Phase 3a-1).  When ``None``
+            falls back to reading paper_trading_v4.json so tests and
+            pre-cutover environments keep working.
+        state_path: Override path for the portfolio state JSON. Used by
+            the JSON fallback only (when ``trading_db`` is None).
+            Primarily for test isolation.
 
     Returns:
         Dict matching the /api/data response shape consumed by app.js.
     """
     from src.persistence.store import StateStore
 
-    path = state_path or STATE_FILE
-    state = load_json(path)
+    if trading_db is not None:
+        from src.paper_trading._legacy_adapters import load_legacy_state_via_sm
+        from src.paper_trading.state_manager import StateManager
+
+        sm = StateManager(
+            state_file=STATE_FILE,
+            decisions_file=DATA_DIR / "v4_decisions.jsonl",
+            signals_file=DATA_DIR / "v4_signals.json",
+            trading_db=trading_db,
+        )
+        state = load_legacy_state_via_sm(sm, initial_capital=10000.0)
+    else:
+        path = state_path or STATE_FILE
+        state = load_json(path)
 
     # Signals live in StateStore signals/v4; fall back to legacy path on miss.
     signals = StateStore().read("signals", "v4", schema_version=1)
@@ -644,7 +656,20 @@ def build_api_data_response(
 
 
 def collect_data() -> dict[str, Any]:
-    """Backward-compat alias for build_api_data_response()."""
+    """Wrapper that opens V4-DB (if present) and delegates to build_api_data_response.
+
+    Phase 3a-1: prefers data/trading.db over the legacy JSON read. Falls back
+    to JSON when the DB file is missing (pre-cutover or test contexts).
+    """
+    db_path = DATA_DIR / "trading.db"
+    if db_path.exists():
+        from src.persistence.trading_db import TradingDB
+
+        db = TradingDB(path=db_path)
+        try:
+            return build_api_data_response(trading_db=db)
+        finally:
+            db.close()
     return build_api_data_response()
 
 

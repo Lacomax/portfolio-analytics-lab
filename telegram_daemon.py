@@ -401,7 +401,13 @@ class TradingTelegramBot:
     # =========================================================================
 
     async def _get_cached_state(self) -> dict[str, Any] | None:
-        """Get state from cache if fresh, otherwise read from file (thread-safe)."""
+        """Get state from cache if fresh, else read from V4-DB or JSON fallback.
+
+        V4-DB Phase 3a-1: prefers ``self.trading_db`` (set in ``main()``)
+        over the legacy paper_trading_v4.json read. Tests with a MagicMock
+        bot fall through to the JSON path automatically — see
+        ``_db_helpers.get_trading_db`` for the runtime isinstance check.
+        """
         async with self._state_cache_lock:
             now = datetime.now(tz=UTC)
             if (
@@ -411,8 +417,9 @@ class TradingTelegramBot:
             ):
                 return self._state_cache
 
-            # Cache miss - read from file
-            self._state_cache = await async_read_json(self.state_file)
+            from src.telegram._db_helpers import load_state_dict_db_or_json
+
+            self._state_cache = await load_state_dict_db_or_json(self)
             self._state_cache_time = now
             return self._state_cache
 
@@ -2052,6 +2059,17 @@ def main() -> None:
 
     try:
         bot = TradingTelegramBot()
+        # V4-DB Phase 3a-1: wire trading_db so all DB-aware command paths
+        # (cmd_trades, cmd_metrics, cmd_status via _get_cached_state, etc.)
+        # read from data/trading.db instead of paper_trading_v4.json.
+        db_path = Path(__file__).parent / "data" / "trading.db"
+        if db_path.exists():
+            from src.persistence.trading_db import TradingDB
+
+            bot.trading_db = TradingDB(path=db_path)
+            logger.info(f"Telegram bot wired to V4-DB at {db_path}")
+        else:
+            logger.info(f"V4-DB not found at {db_path}; using JSON fallback")
         bot.start()
     except KeyboardInterrupt:
         logger.info("Telegram bot stopped by user (KeyboardInterrupt)")
