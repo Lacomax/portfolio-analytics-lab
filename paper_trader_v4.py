@@ -167,6 +167,25 @@ IBC_RESTART_COOLDOWN_S: float = 1800.0  # 30 min
 IBC_RESET_WINDOW_START_UTC = (6, 55)  # 06:55 UTC inclusive
 IBC_RESET_WINDOW_END_UTC = (7, 20)  # 07:20 UTC exclusive
 
+# ---------------------------------------------------------------------------
+# IBC hard-kill fallback (escalation when soft RESTART fails)
+# ---------------------------------------------------------------------------
+# When the CommandServer-based RESTART path fails (timeout, or "ERROR
+# RESTART already in progress") and the disconnect is still going, the
+# only thing that recovers IBC is killing the JVM at the OS level and
+# re-launching StartTWS.bat. Empirical signature, incident 2026-05-05
+# 06:52-07:59 UTC: AWT modal dialog ("Unrecognized Username or Password",
+# IbcAlpha/IBC #345) wedged the event thread, CommandServer refused
+# subsequent RESTART commands, only manual click un-stuck it.
+#
+# IBC_HARDKILL_AFTER_S is intentionally longer than IBC_RESTART_AFTER_S
+# so the soft path always gets at least one attempt first. With the
+# default 5-min RESTART threshold + 30-min RESTART cooldown, a single
+# soft attempt + this 15-min hard-kill threshold means hard-kill fires
+# at ~T+15 min on the worst-case path (RESTART tries at T+5 and fails).
+IBC_HARDKILL_AFTER_S: float = 900.0  # 15 min
+IBC_HARDKILL_COOLDOWN_S: float = 3600.0  # 60 min — TWS startup is ~30-60 s
+
 
 def _in_reset_window(now_utc: datetime) -> bool:
     """True when ``now_utc`` falls inside the IBKR auth-server reset window.
@@ -249,6 +268,48 @@ def _should_attempt_ibc_restart(
     if in_reset_window:
         return False
     return (now_ts - last_restart_ts) >= IBC_RESTART_COOLDOWN_S
+
+
+def _should_attempt_hard_kill(
+    *,
+    connector: Any,
+    now_ts: float,
+    last_hardkill_ts: float,
+    soft_restart_failures: int,
+    in_reset_window: bool,
+) -> bool:
+    """Decide whether to escalate to ``hard_kill_and_relaunch`` this cycle.
+
+    Hard-kill is the last-resort recovery for the case where IBC's
+    CommandServer cannot accept or execute a RESTART command (typical
+    signature: timeout or "ERROR RESTART already in progress" because
+    the JVM is wedged on a Java AWT modal dialog).
+
+    Returns True only when ALL of the following hold:
+
+    1. The connector reports an active disconnect (``disconnect_duration_s``
+       is not None).
+    2. The disconnect has lasted >= ``IBC_HARDKILL_AFTER_S`` (longer than
+       the soft RESTART threshold so the gentler path runs first).
+    3. The soft RESTART path has already failed at least once
+       (``soft_restart_failures >= 1``) — we never skip the gentle path.
+    4. We are not inside the IBKR daily reset window (same gate as
+       ``_should_attempt_ibc_restart``).
+    5. The hard-kill cooldown has elapsed (60 min default — TWS takes
+       ~30-60 s to come back, the rest is observation buffer).
+
+    Pure helper for unit-testability (no I/O, no clock reads inside).
+    """
+    duration = connector.disconnect_duration_s
+    if duration is None:
+        return False
+    if duration < IBC_HARDKILL_AFTER_S:
+        return False
+    if soft_restart_failures < 1:
+        return False
+    if in_reset_window:
+        return False
+    return (now_ts - last_hardkill_ts) >= IBC_HARDKILL_COOLDOWN_S
 
 
 # Dispatch table for per-portfolio entry logic (replaces 95-line if/elif chain).
@@ -588,6 +649,14 @@ class PaperTraderV4:
         # bot reconnects on the next cycle.
         self._last_ibc_restart_ts: float = 0.0
 
+        # IBC supervisor — escalation state for the hard-kill fallback.
+        # `_ibc_softrestart_failures` increments each time `restart_ibc()`
+        # returns False; reset to 0 on a successful soft RESTART or after
+        # a successful reconnect (handled in run_cycle). `_last_hardkill_ts`
+        # gates the hard-kill cooldown.
+        self._ibc_softrestart_failures: int = 0
+        self._last_hardkill_ts: float = 0.0
+
         # IB-status notification state-tracker. ``None`` until the first
         # cycle establishes a baseline; after that it stays in sync with
         # what the user has been told. Drives `_ib_connection_transition`.
@@ -889,6 +958,9 @@ class PaperTraderV4:
 
         if ok:
             self._logger.info("[IBC SUPERVISOR] RESTART accepted: %s", msg)
+            # Soft path worked → reset the failure counter so the next
+            # outage starts a fresh escalation budget.
+            self._ibc_softrestart_failures = 0
             self.telegram.send(
                 f"<b>IBC RESTART triggered</b>\n\n"
                 f"IB disconnected for {duration / 60:.1f} min — bot sent RESTART to IBC.\n"
@@ -897,11 +969,71 @@ class PaperTraderV4:
             )
         else:
             self._logger.error("[IBC SUPERVISOR] RESTART failed: %s", msg)
+            self._ibc_softrestart_failures += 1
             self.telegram.send(
                 f"<b>IBC RESTART FAILED</b>\n\n"
                 f"IB disconnected for {duration / 60:.1f} min, but IBC CommandServer "
                 f"did not accept the restart.\nReason: <code>{msg}</code>\n"
-                f"Manual intervention may be required."
+                f"Hard-kill fallback will fire if disconnect lasts "
+                f">{IBC_HARDKILL_AFTER_S / 60:.0f} min."
+            )
+
+    def _maybe_hard_kill_ibc(self) -> None:
+        """Escalate to OS-level kill when soft RESTART has failed.
+
+        Last-resort recovery for the case where IBC's CommandServer cannot
+        accept or execute a RESTART (timeout, or "ERROR RESTART already in
+        progress"). Trigger conditions live in ``_should_attempt_hard_kill``;
+        the actual kill+relaunch lives in ``src.utils.ibc_hardkill``.
+        """
+        if self._ib_executor is None:
+            return
+        connector = getattr(self._ib_executor, "_connector", None)
+        if connector is None:
+            return
+
+        now_utc = datetime.now(tz=UTC)
+        if not _should_attempt_hard_kill(
+            connector=connector,
+            now_ts=time.time(),
+            last_hardkill_ts=self._last_hardkill_ts,
+            soft_restart_failures=self._ibc_softrestart_failures,
+            in_reset_window=_in_reset_window(now_utc),
+        ):
+            return
+
+        from src.utils.ibc_hardkill import hard_kill_and_relaunch
+
+        duration = connector.disconnect_duration_s or 0.0
+        self._logger.error(
+            "[IBC SUPERVISOR] IB disconnected for %.0fs and soft RESTART failed %dx — "
+            "escalating to hard-kill",
+            duration,
+            self._ibc_softrestart_failures,
+        )
+        ok, killed, msg = hard_kill_and_relaunch()
+        self._last_hardkill_ts = time.time()
+        # Reset soft-restart counter regardless of outcome — this is a
+        # reset of the escalation ladder, not a sign of soft success.
+        self._ibc_softrestart_failures = 0
+
+        if ok:
+            self._logger.warning("[IBC SUPERVISOR] HARD-KILL succeeded: %s", msg)
+            self.telegram.send(
+                f"<b>IBC HARD-KILL triggered</b>\n\n"
+                f"IB disconnected for {duration / 60:.1f} min and soft RESTART "
+                f"failed.\n"
+                f"Bot killed {killed} TWS/IBC process(es) and re-launched IBC.\n"
+                f"TWS will come back in ~30-60 s."
+            )
+        else:
+            self._logger.critical("[IBC SUPERVISOR] HARD-KILL failed: %s", msg)
+            self.telegram.send(
+                f"<b>IBC HARD-KILL FAILED</b>\n\n"
+                f"IB disconnected for {duration / 60:.1f} min, soft RESTART "
+                f"failed, hard-kill could not recover.\n"
+                f"Reason: <code>{msg}</code>\n"
+                f"<b>MANUAL INTERVENTION REQUIRED.</b>"
             )
 
     # =========================================================================
@@ -1394,12 +1526,19 @@ class PaperTraderV4:
                         self._logger.info("IB reconnected successfully")
                         self.telegram.send("<b>IB RECONNECTED</b>")
                         self._ib_last_notified_state = "connected"
+                        # On any reconnect, reset the escalation ladder —
+                        # next outage starts fresh.
+                        self._ibc_softrestart_failures = 0
 
-                # Escalation: if ensure_connected() has been failing for
-                # >IBC_RESTART_AFTER_S, send RESTART to IBC's CommandServer.
-                # This recovers from the auth-dialog stuck state described
-                # in src/utils/ibc_command.py.
+                # Escalation tier 1: send RESTART to IBC's CommandServer
+                # after IBC_RESTART_AFTER_S. Recovers from most stuck states.
                 self._maybe_restart_ibc_via_command_server()
+                # Escalation tier 2: if soft RESTART failed and disconnect
+                # is now >IBC_HARDKILL_AFTER_S, OS-kill TWS and re-launch
+                # via StartTWS.bat. Last-resort recovery for AWT modal
+                # wedges (IbcAlpha/IBC #345 — "Unrecognized Username or
+                # Password" dialog where CommandServer becomes unresponsive).
+                self._maybe_hard_kill_ibc()
 
             # Update regime periodically
             now = datetime.now(tz=UTC)

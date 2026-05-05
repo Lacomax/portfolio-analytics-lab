@@ -28,10 +28,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from paper_trader_v4 import (
+    IBC_HARDKILL_AFTER_S,
+    IBC_HARDKILL_COOLDOWN_S,
     IBC_RESTART_AFTER_S,
     IBC_RESTART_COOLDOWN_S,
     _ib_connection_transition,
     _in_reset_window,
+    _should_attempt_hard_kill,
     _should_attempt_ibc_restart,
 )
 
@@ -183,3 +186,112 @@ class TestIbConnectionTransition:
         """User already informed of bad connection, still bad — no spam."""
         result = _ib_connection_transition(last_notified="disconnected", currently_usable=False)
         assert result is None
+
+
+class TestShouldAttemptHardKill:
+    """Tests for ``_should_attempt_hard_kill`` — last-resort recovery predicate.
+
+    Triggers when the soft RESTART path has already failed and the outage
+    is now long enough to justify a process kill. Empirical incident
+    2026-05-05 06:52-07:59 UTC: ``restart_ibc()`` returned False at 07:07
+    (CommandServer timeout) and again at 07:40 ("ERROR RESTART already in
+    progress") because IBC was wedged on a Java AWT modal dialog
+    ("Unrecognized Username or Password" — IbcAlpha/IBC #345). Only an
+    OS-level kill of the JVM, followed by a fresh ``StartTWS.bat`` launch,
+    can recover that state.
+    """
+
+    def _connector(self, duration_s: float | None) -> MagicMock:
+        c = MagicMock()
+        c.disconnect_duration_s = duration_s
+        return c
+
+    def test_returns_false_when_connected(self) -> None:
+        """No active disconnect → no hard-kill."""
+        connector = self._connector(duration_s=None)
+        ok = _should_attempt_hard_kill(
+            connector=connector,
+            now_ts=1_000_000.0,
+            last_hardkill_ts=0.0,
+            soft_restart_failures=2,
+            in_reset_window=False,
+        )
+        assert ok is False
+
+    def test_returns_false_below_threshold(self) -> None:
+        """Disconnect shorter than ``IBC_HARDKILL_AFTER_S`` → wait."""
+        connector = self._connector(duration_s=IBC_HARDKILL_AFTER_S - 1)
+        ok = _should_attempt_hard_kill(
+            connector=connector,
+            now_ts=1_000_000.0,
+            last_hardkill_ts=0.0,
+            soft_restart_failures=2,
+            in_reset_window=False,
+        )
+        assert ok is False
+
+    def test_returns_false_when_no_soft_restart_failed(self) -> None:
+        """Hard-kill is the *escalation* path — must NOT fire if soft RESTART
+        was never attempted. The bot should always try the gentler option
+        first; only if it failed does the heavy hammer come out."""
+        connector = self._connector(duration_s=IBC_HARDKILL_AFTER_S + 60)
+        ok = _should_attempt_hard_kill(
+            connector=connector,
+            now_ts=1_000_000.0,
+            last_hardkill_ts=0.0,
+            soft_restart_failures=0,
+            in_reset_window=False,
+        )
+        assert ok is False
+
+    def test_fires_when_soft_failed_and_threshold_exceeded(self) -> None:
+        """All conditions met: long disconnect + soft RESTART failed + outside
+        reset window + cooldown clear → hard-kill goes."""
+        connector = self._connector(duration_s=IBC_HARDKILL_AFTER_S + 60)
+        ok = _should_attempt_hard_kill(
+            connector=connector,
+            now_ts=1_000_000.0,
+            last_hardkill_ts=0.0,
+            soft_restart_failures=1,
+            in_reset_window=False,
+        )
+        assert ok is True
+
+    def test_blocked_inside_reset_window(self) -> None:
+        """Same reset-window block as soft RESTART — IBKR auth server is the
+        root cause, restarting our side just thrashes."""
+        connector = self._connector(duration_s=IBC_HARDKILL_AFTER_S + 600)
+        ok = _should_attempt_hard_kill(
+            connector=connector,
+            now_ts=1_000_000.0,
+            last_hardkill_ts=0.0,
+            soft_restart_failures=2,
+            in_reset_window=True,
+        )
+        assert ok is False
+
+    def test_blocked_by_cooldown(self) -> None:
+        """Anti-spam: a hard-kill takes 30-60 s for TWS to come back; we must
+        not fire another within the cooldown."""
+        now = 1_000_000.0
+        connector = self._connector(duration_s=IBC_HARDKILL_AFTER_S + 60)
+        ok = _should_attempt_hard_kill(
+            connector=connector,
+            now_ts=now,
+            last_hardkill_ts=now - (IBC_HARDKILL_COOLDOWN_S - 1),
+            soft_restart_failures=2,
+            in_reset_window=False,
+        )
+        assert ok is False
+
+    def test_allowed_after_cooldown_expires(self) -> None:
+        now = 1_000_000.0
+        connector = self._connector(duration_s=IBC_HARDKILL_AFTER_S + 60)
+        ok = _should_attempt_hard_kill(
+            connector=connector,
+            now_ts=now,
+            last_hardkill_ts=now - (IBC_HARDKILL_COOLDOWN_S + 1),
+            soft_restart_failures=2,
+            in_reset_window=False,
+        )
+        assert ok is True
