@@ -1,12 +1,12 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-04-30 — v3.136.0
+**Updated**: 2026-05-05 — v3.139.0
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.136.0, 4,057 tests, 424 symbols, IB Live operational, V4-DB cutover complete). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.139.0, 4,094 tests, 424 symbols, IB Live operational, V4-DB cutover complete). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
@@ -41,7 +41,7 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 | ID | Pillar | Description | Effort | Depends On |
 |----|--------|-------------|--------|------------|
 | ~~V4-DB~~ | ~~**SQLite Trade Database**~~ | **DONE** (v3.134.0 Phase 1 + v3.135.0 Phase 2 + v3.135.1 stabilization). `data/trading.db` authoritative since cutover 2026-04-27 (drift=0). 5 latent bugs fixed 2026-04-28 (PRs #39/#41/#42/#43/#44). Legacy JSON dual-write shadow pending removal in Phase 3a (gated on 7-day stabilization + operator confirm). | — | — |
-| V4-DB-P3A | **V4-DB Phase 3a** | Remove legacy JSON shadow writes in `state_manager.py`, archive JSON files to `archive/data_v4_pre_db/`, retrofit signals save-path enrichment, extend `cutover_v4db.py --apply` to migrate trades_history (required before JSON fallback can be removed). Gated: T+7 stable from **2026-04-28** (next checkpoint ~2026-05-05) + operator confirm. Spec: `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`. | 1-2 days | V4-DB cutover stable |
+| V4-DB-P3A | **V4-DB Phase 3a (3-PR stack)** | **PR-A1 IN FLIGHT** as PR #62 (2026-05-05) — caller migrations: 5 JSON readers (cli/status, cli/stats, Telegram /status /positions /close paper, Dashboard /api/data) routed through `state_manager.load_state` + new `src/paper_trading/_legacy_adapters.py`. JSON dual-write still active — fully reversible. **PR-A2 (dual-write removal, ~-50 LOC)** gated on 7-day stable post-A1-merge. **PR-A3 (signal_store + legacy migration archival, ~-450 LOC)** gated on 7-day stable post-A2. Spec: `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`. | 7-14 days (gated) | V4-DB cutover stable |
 | ~~Bug #4~~ | ~~**Auto-roll futures wiring restoration**~~ | **DONE** (v3.135.2, PR #46): `roll_days` 15→25 for cbot_grain (ZC/ZW) and cbot_soybean (ZS). Physical-deliverable contracts liquidated by IB ~5-7 days before first notice day; 15-day buffer was too short. New `roll_date` for ZC May 2026 = 2026-04-19 (was 2026-04-29, after TWS warning). Bug #203 captures the pattern. | — | — |
 | V4-ASYNC | **Async Scanner** | 154 symbols x synchronous Yahoo = 5-8 min cycles. Refactor `HybridFetcher.fetch_batch` to use `asyncio.gather`. Cuts scan time to ~1 min. ~200 LOC + 30 tests. | 2 days | — |
 | V4-MULTI | **Multi-Portfolio IB Live** | **Phase 1 DONE** (v3.103.0): Unified executor, `ib_live_v4.py` archived (v3.108.0), IB display parity (v3.115.0). Phase 2 remaining: concurrent IB execution across 2-3 portfolios with shared connection + cross-portfolio position tracking (requires V4-DB). | 1-2 days | V4-DB |
