@@ -935,7 +935,7 @@ class TestSignalsAndDecisions:
     def test_log_decision(self, sm: StateManager, state_paths: dict):
         """Decisions are appended to JSONL file."""
         sm.log_decision(
-            decision_type="ENTER",
+            decision_type="ENTRY",
             portfolio_name="CONSERVATIVE",
             symbol="AAPL",
             reason="Score 55, quality GOOD",
@@ -945,13 +945,13 @@ class TestSignalsAndDecisions:
         assert state_paths["decisions_file"].exists()
         content = state_paths["decisions_file"].read_text(encoding="utf-8").strip()
         record = json.loads(content)
-        assert record["type"] == "ENTER"
+        assert record["type"] == "ENTRY"
         assert record["symbol"] == "AAPL"
         assert record["price"] == 150.0
 
     def test_log_multiple_decisions(self, sm: StateManager, state_paths: dict):
         """Multiple decisions are appended as separate lines."""
-        sm.log_decision("ENTER", "CON", "AAPL")
+        sm.log_decision("ENTRY", "CON", "AAPL")
         sm.log_decision("EXIT", "CON", "AAPL")
         sm.log_decision("SKIP", "CARVER", "MSFT")
 

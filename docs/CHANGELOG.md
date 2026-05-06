@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.2 — Fix decision_type "ENTER" → "ENTRY" so DB persists entry decisions — 2026-05-06
+
+Fixes a silent schema mismatch where `entry_pipeline.enter_position` called
+`state_manager.log_decision("ENTER", ...)` but the DB enum
+(`src/persistence/trading_db/repositories/decisions.py::VALID_TYPES`) only
+accepts `{"SCAN", "SKIP", "ENTRY", "EXIT", "REJECTED"}`. Each entry produced
+a `WARNING: Decision not written to DB: type 'ENTER' not in [...]`; the JSONL
+shadow at `data/v4_decisions.jsonl` captured the row, so no data was lost,
+but the DB `decisions` table missed every entry decision since the v3.135.0
+cutover. Detected in 2026-05-06 log review (5 occurrences during the
+2026-05-05 trading session).
+
+**Single-site code change:**
+- `src/paper_trading/entry_pipeline.py:1213` — `"ENTER"` → `"ENTRY"`.
+
+**Test alignment:**
+- `tests/test_entry_pipeline.py::test_entry_logs_decision` asserts
+  `call_args[0][0] == "ENTRY"`.
+- `tests/test_state_manager.py::test_log_decision` and
+  `::test_log_multiple_decisions` use `"ENTRY"` to match the canonical
+  enum.
+
+**Not changed (intentional):**
+- `src/paper_trading/state_manager.py:1140` — `recommendation = "ENTER"`
+  is a `Signal.recommendation` field, separate scope. Tests in
+  `test_signal_store_db_migration.py` use the same literal as the live
+  contract.
+- `tests/test_file_io.py` JSONL fixtures — exercise the legacy JSONL
+  fallback path which accepts arbitrary strings; unchanged for backward
+  read compatibility with historical decision logs.
+- `backtests/utils/decision_logger.py` — independent decision logger,
+  no DB write path.
+- Historical `data/v4_decisions.jsonl` — not rewritten; greps in
+  `docs/TROUBLESHOOTING.md` covering `"type":"ENTER"` remain valid for
+  pre-fix data.
+
+**Backfill consideration:** missing rows in DB `decisions` for entry
+events from cutover (2026-04-27) through this fix can be reconstructed
+from `data/v4_decisions.jsonl` if SQL-side analysis on entries is
+needed; left as a manual `scripts/backfill_decisions.py` exercise (not
+included in this PR).
+
 ## v3.137.1 — IB Error 1102 cancels Bug #66 cooldown + state-tracker for connection notifications (PR #58) — 2026-05-03
 
 Fix-up release after a production incident on 2026-05-03 06:21-06:29 UTC produced three

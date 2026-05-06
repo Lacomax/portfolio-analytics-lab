@@ -1427,7 +1427,7 @@ class TestEnterPosition:
 
         state_manager.log_decision.assert_called_once()
         call_args = state_manager.log_decision.call_args
-        assert call_args[0][0] == "ENTER"
+        assert call_args[0][0] == "ENTRY"
         assert call_args[0][1] == "CONSERVATIVE"
 
     @patch("src.paper_trading.entry_pipeline.get_fx_rate", return_value=1.0)
