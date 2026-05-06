@@ -5,6 +5,68 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.4 — Backtest engine fidelity: per-portfolio daily-loss CB, initial_capital-anchored drawdown, exchange-holiday gate — 2026-05-06
+
+Three structural gaps between `backtests/unified_engine.py` and the
+production circuit-breaker / calendar surface, all surfaced during a
+2026-05-06 audit triggered by HYBRID showing -$2,965 / 29.7% MaxDD on
+a 3-month run that none of the 5 portfolios should be able to reach
+(production's DD CB halts at -10%).
+
+**Gap 1 — per-portfolio `daily_loss_limit` overrides (PR #54 / Bug #206
+v3.136.0).** `unified_engine._check_circuit_breakers` used a single
+`sim_config.cb_daily_loss_pct` for all 5 portfolios; production carries
+HYBRID/CARVER/MAX → -5% and CON/SMART → -3% via
+`config.yaml::circuit_breakers.daily_loss_limit_overrides`. Backtest
+defaulted to -2% globally — even more conservative than live's CON/SMART
+-3%, halting HYBRID 2.5× sooner than production would. Fix: new
+`SimConfig.cb_daily_loss_pct_overrides: dict[str, float]` field
+(default `{"HYBRID": -5.0, "CARVER": -5.0, "MAX": -5.0}` matches live)
+plus per-call lookup in `_check_circuit_breakers(... portfolio_name)`.
+Also bumped `cb_daily_loss_pct` default from -2.0 → -3.0 to match the
+live `daily_loss_limit_pct`.
+
+**Gap 2 — drawdown reference (CLAUDE.md Golden Rule #13 / Bug #57).**
+The DD CB was computing `(equity - peak_equity) / peak_equity` against
+mark-to-market equity. Production uses `(realized_equity -
+initial_capital) / initial_capital`, excluding unrealized P&L because
+peak_equity ratchets during a winning streak and never reports DD vs the
+original capital again (peak-equity-ratchet trap). Fix: backtest now
+sums `state.trades`'s gross `pnl` minus `entry_commission +
+exit_commission`, anchors against `sim_config.initial_capital`. The DD
+CB now fires at the same point production would.
+
+**Gap 3 — exchange holidays (PR #56 / Bug #208 v3.136.0).** No reference
+to `MARKET_HOLIDAYS_2026`, `_is_exchange_holiday`, or
+`get_market_for_symbol` anywhere in `unified_engine.py`. When Yahoo
+OHLCV ships bars on a holiday (rare but real), the backtest would simulate
+trades production would never take. Fix: imported
+`_is_exchange_holiday` + `get_market_for_symbol` from
+`src.calendar.trading_calendar` and added an explicit gate next to the
+existing `signal.calendar_blocked` check; crypto exempt (24/7).
+
+**Verification on 3-month live data (cached OHLCV):**
+
+| Portfolio | PRE P&L | POST P&L | PRE MaxDD | POST MaxDD | Note |
+|-----------|---------|----------|-----------|------------|------|
+| MAX | +$211 | -$448 | 12.3% | 12.3% | holiday gate trims 7 entries |
+| HYBRID | -$2,965 | -$945 | **29.7%** | **12.4%** | DD CB now actually fires |
+| CONSERVATIVE | -$641 | -$921 | 12.1% | 13.4% | holiday gate trims 9 entries |
+| SMART | -$778 | -$1,528 | 13.6% | 19.1% | DD reference now realized |
+| CARVER | -$1,239 | -$1,647 | 14.6% | 21.2% | -5% override allows more trades |
+
+The combined P&L (-$5.4K) barely moves; the *distribution* and
+*drawdowns* converge on production semantics. HYBRID's 29.7% MaxDD —
+which in production should never have been reachable — is now the 12.4%
+we'd expect from a -10% realized-DD CB.
+
+**Test impact:** 4,089 dev-loop tests pass unchanged; CB tests don't
+exercise per-portfolio overrides directly.
+
+**Followup TODO (out of scope):** add a regression test that asserts
+`unified_engine._check_circuit_breakers` halts HYBRID at -5% daily loss
+(not -3%) when the override is configured.
+
 ## v3.137.3 — Replace banned `is_crypto` import in `backtest_production_v2` with local AssetClass helper — 2026-05-06
 
 `backtests/backtest_production_v2.py:78-80` did

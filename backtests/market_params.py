@@ -116,8 +116,16 @@ class SimConfig:
     cfd: MarketParams = field(default_factory=MarketParams)
     leveraged: MarketParams = field(default_factory=MarketParams)
 
-    # Cross-market (global) params
-    cb_daily_loss_pct: float = -2.0
+    # Cross-market (global) params — defaults match live config.yaml
+    # circuit_breakers.daily_loss_limit_pct (-3.0) since v3.136.0 PR #54.
+    cb_daily_loss_pct: float = -3.0
+    # Per-portfolio override: HYBRID/CARVER/MAX use -5.0 (CARVER-style sizing
+    # produces wider swings; -3.0 acted as a covert filter). v3.136.0 PR #54.
+    # Lookup: ``cb_daily_loss_pct_overrides.get(portfolio_name.upper(),
+    # cb_daily_loss_pct)``.
+    cb_daily_loss_pct_overrides: dict[str, float] = field(
+        default_factory=lambda: {"HYBRID": -5.0, "CARVER": -5.0, "MAX": -5.0}
+    )
     cb_weekly_loss_pct: float = -5.0
     cb_max_drawdown_pct: float = -10.0
     cb_max_heat_pct: float = 6.0
@@ -483,7 +491,7 @@ class SimConfig:
             forex=forex_params,
             cfd=cfd_params,
             leveraged=leveraged_params,
-            cb_daily_loss_pct=-2.0,
+            cb_daily_loss_pct=-3.0,
             cb_weekly_loss_pct=-5.0,
             # Production has check_max_drawdown=False (disabled in circuit_breaker.py:324).
             # B5 emergency halt (70%) is a separate check not modeled in backtest.
