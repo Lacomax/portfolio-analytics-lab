@@ -5,6 +5,94 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.5 — Trades DB persistence: close-trade write path + JSON shadow backfill — 2026-05-06
+
+Closes the architectural gap left open by v3.135.0 cutover where
+``data/trading.db`` ``trades`` table never received any inserts despite
+CLAUDE.md claiming "DB-authoritative since cutover". Bug #202 / PR #44
+v3.135.1 added a JSON-shadow fallback in ``state_manager.load_state`` as
+a stop-gap; the proper fix (per-trade DB writes + one-shot historical
+migration) was deferred under the comment "Until per-trade DB writes
+land (future PR)" at ``state_manager.py:245-248``. This is that PR.
+
+Surfaced during a 2026-05-06 production audit when CARVER's Telegram
+equity (~$11,128) did not match a DB-only query (which returned $10,000
+because the trades table was empty). 591 closed trades lived only in
+``data/paper_trading_v4.json``.
+
+**Write path (per-trade DB inserts):**
+- ``StateManager.persist_trade(trade, portfolio_name)`` — new method.
+  No-op when ``trading_db`` is ``None`` (pre-cutover or pure-JSON
+  mode). Builds a ``TradeRow`` honouring the project-wide
+  ``Trade.pnl == pnl_gross`` contract (memory:
+  ``feedback_trade_pnl_contract.md``, recurred 3+ times):
+  ``fees = entry_commission + exit_commission``;
+  ``pnl_net = pnl_gross - fees``. Catches DB exceptions at WARNING and
+  does **not** raise — DB write failures must not break the live
+  trading loop, the JSON shadow remains canonical via
+  ``Portfolio.trades.append``.
+- ``ExitPipeline._enter_position`` (full-close site at line 461) now
+  calls ``self.state_manager.persist_trade(trade, portfolio.name)``
+  immediately after ``portfolio.trades.append(trade)``. The partial
+  close site at line 621 deliberately **does not** persist — DB
+  schema has no ``is_partial`` column and ``aggregate_counters``
+  would over-count if partials were inserted. A follow-up schema
+  extension can revisit this if partial cash-flow analytics are
+  needed.
+
+**One-shot migration:**
+- ``scripts/cutover_v4db.py --migrate-trades`` — new mode flag.
+  Reads JSON shadow ``trades_history`` for all 5 portfolios, builds
+  ``TradeRow`` per non-partial trade, bulk-inserts via
+  ``db.trades.insert(row)``. Idempotent: pre-fetches existing
+  ``(portfolio, symbol, entry_ts, exit_ts)`` keys via
+  ``db.trades.get_closed(limit=100_000)`` and skips on hit. Re-runs
+  produce ``Migrated 0 trades (skipped: N duplicates, ...)``.
+- Verified once on 2026-05-06 against
+  ``data/paper_trading_v4.json`` (then **reverted** to leave the
+  prod DB unchanged in this PR). Result observed:
+  **476 trades migrated** (591 total in JSON; 115 partials skipped
+  per the same logic as the close-trade site). Distribution:
+
+  | Portfolio    | Migrated | JSON trades_history | Partials filtered |
+  |--------------|----------|---------------------|-------------------|
+  | CONSERVATIVE | 72       | 72                  | 0                 |
+  | HYBRID       | 81       | 102                 | 21                |
+  | SMART        | 145      | 196                 | 51                |
+  | CARVER       | 113      | 151                 | 38                |
+  | MAX          | 65       | 70                  | 5                 |
+  | **Total**    | **476**  | **591**             | **115**           |
+
+  Production execution is intentionally **deferred to the operator**.
+  Running ``--migrate-trades`` triggers a behavior change on the very
+  next paper_trader_v4 restart: ``state_manager.load_state`` stops
+  hitting the JSON-shadow fallback (``if not portfolio.trades``) and
+  loads the 476 from DB instead — the 115 partials disappear from
+  ``Portfolio.trades`` (no impact on realized equity/drawdown
+  since ``Portfolio.get_realized_equity`` already filters
+  ``is_partial=True``, but visible in /trades and /daily counts).
+  Operator can run safely once they're ready, ideally during a
+  controlled restart window.
+
+**Tests (7 new):**
+- ``TestPersistTrade`` — 5 cases: no-op without DB, basic insert with
+  field mapping, ``pnl_gross`` contract preservation, multiplier
+  propagation (futures), DB-error swallowing.
+- ``test_migrate_trades_populates_db`` — non-partials migrated,
+  multiplier survives, partials filtered.
+- ``test_migrate_trades_is_idempotent`` — second run inserts 0,
+  rows unchanged.
+
+**Deferred (out of scope, future PR):**
+1. Add ``is_partial`` column to ``trades`` schema + filter in
+   ``aggregate_counters`` so partials become first-class without
+   inflating WR/loss counts.
+2. Wire ``signal_id`` foreign-key when ``Signal`` IDs are tracked at
+   close time (currently always ``None``).
+3. Remove the JSON-shadow fallback in ``state_manager.load_state`` once
+   DB persistence is verified stable (gated 7-day similar to Phase 3a-2
+   pattern).
+
 ## v3.137.4 — Backtest engine fidelity: per-portfolio daily-loss CB, initial_capital-anchored drawdown, exchange-holiday gate — 2026-05-06
 
 Three structural gaps between `backtests/unified_engine.py` and the

@@ -459,6 +459,13 @@ class ExitPipeline:
         )
 
         portfolio.trades.append(trade)
+        # Persist to V4-DB ``trades`` table when ``trading_db`` was wired.
+        # No-op when DB is unavailable; JSON shadow above is canonical
+        # in either path. Only full closes are persisted — partials would
+        # over-count in ``aggregate_counters`` since the DB schema has no
+        # ``is_partial`` column. Future PR can extend schema if partial
+        # cash-flow analytics are needed.
+        self.state_manager.persist_trade(trade, portfolio.name)
 
         # Update cash (margin-aware for CFDs/futures, notional for stocks/crypto)
         if position.margin_cost > 0:

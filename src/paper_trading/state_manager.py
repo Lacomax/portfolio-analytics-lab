@@ -1256,6 +1256,66 @@ class StateManager:
         except Exception as e:
             self._logger.error(f"Error logging decision: {e}")
 
+    def persist_trade(self, trade: Trade, portfolio_name: str) -> None:
+        """Persist a closed ``Trade`` to V4-DB ``trades`` table.
+
+        No-op when ``trading_db`` was not supplied at construction
+        (paper trader running pre-cutover or in pure-JSON mode). The
+        legacy JSON shadow via ``Portfolio.trades.append`` is the
+        responsibility of the caller and runs in either path so
+        ``persist_trade`` is purely additive.
+
+        Per project contract: ``Trade.pnl == pnl_gross`` (memory:
+        ``feedback_trade_pnl_contract.md``, recurred 3+ times). ``fees``
+        is summed from ``entry_commission + exit_commission``;
+        ``pnl_net = pnl_gross - fees``. Never store net P&L in the
+        ``pnl_gross`` column.
+
+        Errors are caught and logged at WARNING — DB persistence
+        failures must NOT break the live trading loop. The JSON shadow
+        still captures the trade through ``Portfolio.trades``.
+        """
+        if self._db is None:
+            return
+        from src.persistence.trading_db.dtos import TradeRow as _TradeRow
+
+        try:
+            entry_ts = trade.entry_time.isoformat() if trade.entry_time else ""
+            exit_ts = trade.exit_time.isoformat() if trade.exit_time else ""
+            duration_hours = 0.0
+            if trade.entry_time and trade.exit_time:
+                duration_hours = (trade.exit_time - trade.entry_time).total_seconds() / 3600.0
+            fees = trade.entry_commission + trade.exit_commission
+            pnl_gross = trade.pnl  # contract: Trade.pnl is GROSS
+            pnl_net = pnl_gross - fees
+            row = _TradeRow(
+                id=None,
+                portfolio=portfolio_name,
+                symbol=trade.symbol,
+                direction=trade.direction,
+                entry_ts=entry_ts,
+                exit_ts=exit_ts,
+                duration_hours=duration_hours,
+                entry_price=trade.entry_price,
+                exit_price=trade.exit_price,
+                shares=trade.shares,
+                pnl_gross=pnl_gross,
+                fees=fees,
+                pnl_net=pnl_net,
+                exit_reason=str(trade.exit_reason),
+                mae=trade.mae or None,
+                mfe=trade.mfe or None,
+                signal_score=trade.signal_score or None,
+                signal_quality=trade.signal_quality or None,
+                multiplier=trade.multiplier or 1.0,
+                ib_execution=trade.ib_execution,
+                signal_id=None,  # not currently linked; future PR can wire
+                created_at=None,
+            )
+            self._db.trades.insert(row)
+        except Exception as e:
+            self._logger.warning(f"persist_trade failed for {portfolio_name}/{trade.symbol}: {e}")
+
     def _rotate_decisions_file(self) -> None:
         """Rotate decisions file if too large (>10MB). Throttled to check every 5min."""
         now = time.time()

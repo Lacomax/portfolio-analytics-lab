@@ -284,6 +284,133 @@ def run_migrate_breakers(
         gc.collect()
 
 
+def run_migrate_trades(
+    source: Path,
+    db_path: Path = _PROD_DB,
+) -> int:
+    """Backfill DB ``trades`` table from JSON shadow ``trades_history``.
+
+    Closes the gap left by v3.135.0 cutover: ``run_apply`` migrates
+    positions+cash+snapshot but historical ``trades_history`` was
+    never carried over (Bug #202 / PR #44 v3.135.1 added a JSON
+    fallback in ``state_manager.load_state`` as a stop-gap). This
+    function performs the one-shot bulk migration so DB ``trades`` is
+    populated with the canonical 591-trade history.
+
+    Behaviour:
+    - Reads ``source`` (e.g. ``data/paper_trading_v4.json``).
+    - For each portfolio, iterates ``trades_history``.
+    - Skips ``is_partial=True`` rows (DB schema lacks an ``is_partial``
+      column; partials would inflate ``aggregate_counters``).
+    - Idempotent: queries DB for an existing row matching
+      ``(portfolio, symbol, entry_ts, exit_ts)`` and skips on hit.
+    - Inserts each missing trade via ``db.trades.insert(TradeRow(...))``.
+
+    Per-trade contract: ``Trade.pnl == pnl_gross`` (memory:
+    ``feedback_trade_pnl_contract.md``, recurred 3+ times). ``fees``
+    is the sum of entry+exit commissions; ``pnl_net = pnl_gross - fees``.
+    """
+    from src.persistence.trading_db.dtos import TradeRow as _TradeRow
+
+    if not source.exists():
+        logger.error("%s not found.", source)
+        return 1
+    if not db_path.exists():
+        logger.error("%s not found. --apply first.", db_path)
+        return 1
+    state = json.loads(source.read_text())
+    portfolios = state.get("portfolios", {})
+    if not portfolios:
+        logger.info("No portfolios in %s. Nothing to migrate.", source)
+        return 0
+
+    db = TradingDB(path=db_path)
+    try:
+        # Pre-fetch existing keys once for O(1) idempotent lookup.
+        # ``portfolio`` MUST be in the key — multiple paper portfolios can
+        # independently hold the same symbol with overlapping timestamps.
+        existing_keys: set[tuple[str, str, str, str]] = {
+            (tr.portfolio, tr.symbol, tr.entry_ts, tr.exit_ts)
+            for tr in db.trades.get_closed(limit=100_000)
+        }
+        inserted = 0
+        skipped_dup = 0
+        skipped_partial = 0
+        skipped_invalid = 0
+        for pf_key, pf_data in portfolios.items():
+            portfolio = pf_key.upper()
+            history = pf_data.get("trades_history", []) or []
+            for t in history:
+                if t.get("is_partial", False):
+                    skipped_partial += 1
+                    continue
+                try:
+                    entry_ts_raw = t.get("entry_time", "")
+                    exit_ts_raw = t.get("exit_time", "")
+                    if not entry_ts_raw or not exit_ts_raw:
+                        skipped_invalid += 1
+                        continue
+                    entry_dt = datetime.fromisoformat(entry_ts_raw)
+                    exit_dt = datetime.fromisoformat(exit_ts_raw)
+                    entry_ts = entry_dt.isoformat()
+                    exit_ts = exit_dt.isoformat()
+                    duration_h = (exit_dt - entry_dt).total_seconds() / 3600.0
+                    symbol = str(t.get("symbol", ""))
+                    key = (portfolio, symbol, entry_ts, exit_ts)
+                    if key in existing_keys:
+                        skipped_dup += 1
+                        continue
+
+                    fees = float(t.get("entry_commission", 0.0) or 0.0) + float(
+                        t.get("exit_commission", 0.0) or 0.0
+                    )
+                    pnl_gross = float(t.get("pnl", 0.0) or 0.0)
+                    pnl_net = pnl_gross - fees
+                    row = _TradeRow(
+                        id=None,
+                        portfolio=portfolio,
+                        symbol=str(t.get("symbol", "")),
+                        direction=str(t.get("direction", "")),
+                        entry_ts=entry_ts,
+                        exit_ts=exit_ts,
+                        duration_hours=duration_h,
+                        entry_price=float(t.get("entry_price", 0.0) or 0.0),
+                        exit_price=float(t.get("exit_price", 0.0) or 0.0),
+                        shares=float(t.get("shares", 0.0) or 0.0),
+                        pnl_gross=pnl_gross,
+                        fees=fees,
+                        pnl_net=pnl_net,
+                        exit_reason=str(t.get("exit_reason", "")),
+                        mae=float(t["mae"]) if t.get("mae") else None,
+                        mfe=float(t["mfe"]) if t.get("mfe") else None,
+                        signal_score=(float(t["signal_score"]) if t.get("signal_score") else None),
+                        signal_quality=(t.get("signal_quality") or None),
+                        multiplier=float(t.get("multiplier", 1.0) or 1.0),
+                        ib_execution=t.get("ib_execution"),
+                        signal_id=None,
+                        created_at=None,
+                    )
+                    db.trades.insert(row)
+                    existing_keys.add(key)  # avoid re-insert on duplicate JSON entries
+                    inserted += 1
+                except (ValueError, TypeError, KeyError) as exc:
+                    logger.warning("Skipping trade in %s: %s", portfolio, exc)
+                    skipped_invalid += 1
+        logger.info(
+            "Migrated %d trades (skipped: %d duplicates, %d partials, %d invalid)",
+            inserted,
+            skipped_dup,
+            skipped_partial,
+            skipped_invalid,
+        )
+        return 0
+    finally:
+        db.close()
+        import gc
+
+        gc.collect()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, help="Legacy paper_trading_v4.json path")
@@ -295,6 +422,11 @@ def main(argv: list[str] | None = None) -> int:
         "--migrate-breakers",
         action="store_true",
         help="Port StateStore data/state/breakers/*.json -> breaker_events",
+    )
+    mode.add_argument(
+        "--migrate-trades",
+        action="store_true",
+        help="Backfill DB trades table from JSON shadow trades_history (idempotent)",
     )
     args = parser.parse_args(argv)
 
@@ -313,6 +445,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.migrate_breakers:
         return run_migrate_breakers()
+
+    if args.migrate_trades:
+        if not args.source:
+            parser.error("--migrate-trades requires --source")
+        return run_migrate_trades(args.source)
 
     # Should be unreachable — argparse requires exactly one mode flag
     parser.error("mode not yet implemented")

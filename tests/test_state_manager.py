@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.core.types import Position
+from src.core.types import Position, Trade
 from src.paper_trading.portfolio import Portfolio
 from src.paper_trading.state_manager import StateManager
 
@@ -1365,3 +1365,126 @@ class TestLoadStateTradesKelly:
         sm.load_state(portfolios, initial_capital=10000.0)
         assert len(portfolios["CONSERVATIVE"].trades) == 0
         assert len(portfolios["HYBRID"].trades) == 1
+
+
+class TestPersistTrade:
+    """StateManager.persist_trade — write closed Trade to V4-DB trades table."""
+
+    @pytest.fixture
+    def db(self, tmp_path: Path):
+        from src.persistence.trading_db import TradingDB
+
+        d = TradingDB(path=tmp_path / "test.db")
+        try:
+            yield d
+        finally:
+            d.close()
+
+    @staticmethod
+    def _make_trade(**overrides) -> Trade:
+        """Build a Trade with sensible defaults; overrides as kwargs."""
+        defaults: dict = {
+            "symbol": "AAPL",
+            "direction": "long",
+            "entry_price": 150.0,
+            "exit_price": 155.0,
+            "shares": 10.0,
+            "pnl": 50.0,  # GROSS contract
+            "pnl_pct": 3.33,
+            "exit_reason": "TARGET",
+            "entry_time": datetime(2026, 4, 22, 10, 0, tzinfo=UTC),
+            "exit_time": datetime(2026, 4, 22, 12, 30, tzinfo=UTC),
+            "entry_commission": 1.0,
+            "exit_commission": 1.0,
+            "signal_quality": "GOOD",
+            "signal_score": 55.0,
+            "mae": -2.5,
+            "mfe": 6.0,
+            "multiplier": 1.0,
+        }
+        defaults.update(overrides)
+        return Trade(**defaults)
+
+    def test_persist_trade_no_op_without_db(self, tmp_path: Path):
+        """When trading_db is None, persist_trade is a silent no-op."""
+        sm = StateManager(
+            state_file=tmp_path / "s.json",
+            decisions_file=tmp_path / "d.jsonl",
+            signals_file=tmp_path / "sig.json",
+            trading_db=None,
+        )
+        # Should not raise even on a fully-formed Trade.
+        sm.persist_trade(self._make_trade(), "HYBRID")
+
+    def test_persist_trade_inserts_row(self, db, tmp_path: Path):
+        """persist_trade writes a TradeRow with all core fields populated."""
+        sm = StateManager(
+            state_file=tmp_path / "s.json",
+            decisions_file=tmp_path / "d.jsonl",
+            signals_file=tmp_path / "sig.json",
+            trading_db=db,
+        )
+        sm.persist_trade(self._make_trade(symbol="MSFT"), "CARVER")
+        rows = db.trades.get_closed(portfolio="CARVER")
+        assert len(rows) == 1
+        row = rows[0]
+        assert row.symbol == "MSFT"
+        assert row.direction == "long"
+        assert row.entry_price == 150.0
+        assert row.exit_price == 155.0
+        assert row.shares == 10.0
+        assert row.exit_reason == "TARGET"
+        assert row.duration_hours == pytest.approx(2.5)
+
+    def test_persist_trade_pnl_gross_contract(self, db, tmp_path: Path):
+        """Trade.pnl (gross) maps to TradeRow.pnl_gross — NEVER pnl_net.
+
+        Recurring bug pattern (memory: feedback_trade_pnl_contract.md, 3+
+        occurrences). Adapter that stores net P&L in the gross column
+        creates per-portfolio P&L divergence across surfaces.
+        """
+        sm = StateManager(
+            state_file=tmp_path / "s.json",
+            decisions_file=tmp_path / "d.jsonl",
+            signals_file=tmp_path / "sig.json",
+            trading_db=db,
+        )
+        # pnl=50 gross, fees=2 (1+1) → net=48
+        sm.persist_trade(self._make_trade(pnl=50.0), "HYBRID")
+        rows = db.trades.get_closed(portfolio="HYBRID")
+        assert len(rows) == 1
+        assert rows[0].pnl_gross == 50.0  # NOT 48
+        assert rows[0].fees == 2.0
+        assert rows[0].pnl_net == 48.0
+
+    def test_persist_trade_multiplier_propagates(self, db, tmp_path: Path):
+        """Futures multiplier (e.g. 5.0 for MES) lands in TradeRow.multiplier."""
+        sm = StateManager(
+            state_file=tmp_path / "s.json",
+            decisions_file=tmp_path / "d.jsonl",
+            signals_file=tmp_path / "sig.json",
+            trading_db=db,
+        )
+        sm.persist_trade(
+            self._make_trade(symbol="MES-FUT", multiplier=5.0),
+            "MAX",
+        )
+        rows = db.trades.get_closed(portfolio="MAX")
+        assert len(rows) == 1
+        assert rows[0].multiplier == 5.0
+
+    def test_persist_trade_swallow_db_errors(self, tmp_path: Path):
+        """DB write failures must not raise — JSON shadow remains canonical."""
+        from unittest.mock import MagicMock
+
+        sm = StateManager(
+            state_file=tmp_path / "s.json",
+            decisions_file=tmp_path / "d.jsonl",
+            signals_file=tmp_path / "sig.json",
+            trading_db=None,
+        )
+        # Inject a broken db: trades.insert raises
+        broken = MagicMock()
+        broken.trades.insert.side_effect = RuntimeError("DB locked")
+        sm._db = broken
+        sm.persist_trade(self._make_trade(), "SMART")  # must NOT raise
