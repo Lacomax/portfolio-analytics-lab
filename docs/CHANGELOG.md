@@ -41,11 +41,17 @@ cutover. Detected in 2026-05-06 log review (5 occurrences during the
   `docs/TROUBLESHOOTING.md` covering `"type":"ENTER"` remain valid for
   pre-fix data.
 
-**Backfill consideration:** missing rows in DB `decisions` for entry
-events from cutover (2026-04-27) through this fix can be reconstructed
-from `data/v4_decisions.jsonl` if SQL-side analysis on entries is
-needed; left as a manual `scripts/backfill_decisions.py` exercise (not
-included in this PR).
+**Backfill applied in this PR:** new `scripts/backfill_decisions.py`
+parses `data/v4_decisions.jsonl`, filters rows with `type='ENTER'`,
+and replays them as `type='ENTRY'` in DB `decisions` preserving the
+original timestamp. Idempotent (skips on `(ts, portfolio, symbol,
+type='ENTRY')` match). Default mode is `--dry-run`; `--apply` writes.
+Executed once on 2026-05-06 against `data/trading.db` and recovered
+4 entries from the 2026-05-06 04:48 MET-FUT cycle (HYBRID/SMART/
+CARVER/MAX). Older entries from cutover (2026-04-27) onward were
+already evicted from the JSONL by rotation and are not recoverable —
+the `decisions` table will simply be missing those audit rows;
+positional/trade history in `positions` and `trades` is unaffected.
 
 ## v3.137.1 — IB Error 1102 cancels Bug #66 cooldown + state-tracker for connection notifications (PR #58) — 2026-05-03
 
