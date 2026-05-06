@@ -5,6 +5,60 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.3 — Replace banned `is_crypto` import in `backtest_production_v2` with local AssetClass helper — 2026-05-06
+
+`backtests/backtest_production_v2.py:78-80` did
+``from src.core import (is_crypto as is_crypto_symbol,)``. That import
+broke the script in two ways:
+
+1. ``is_crypto`` was never re-exported from ``src/core/__init__.py``
+   after the v3.71.0 refactor that moved classifiers into
+   ``symbol_registry`` — so the import raised ``ImportError`` at
+   module load.
+2. Even if it had been re-exported, the project bans
+   ``src.core.symbol_registry.is_crypto`` via ruff TID251 (per
+   ``pyproject.toml``); the canonical pattern is
+   ``AssetClass.for_symbol(s) is AssetClass.CRYPTO``. The first
+   attempted fix (adding ``is_crypto`` to ``__init__.py``) tripped
+   TID251 and was reverted.
+
+Result: ``python backtests/backtest_production_v2.py …`` had been
+broken since v3.71.0 (~3 months). CI never caught it because pre-commit
+runs ``pytest -m 'not slow' -n auto`` and that gate never imports
+backtest scripts. The other two production backtests
+(``indicator_optimizer.py``, ``cpcv_multi_portfolio.py``) were
+unaffected because they don't reference the banned predicate at all.
+
+**Fix:** replace the broken import with a local helper that wraps
+the canonical AssetClass pattern, preserving call-site readability:
+
+```python
+from src.core.asset_class import AssetClass
+
+
+def is_crypto_symbol(symbol: str) -> bool:
+    """AssetClass-based crypto check (legacy ``is_crypto`` is banned via TID251)."""
+    return AssetClass.for_symbol(symbol) is AssetClass.CRYPTO
+```
+
+Two existing call sites at lines 348 and 412 keep their function-style
+syntax. Net change: -3 lines (broken import block) +5 lines (helper
+def + docstring).
+
+**Verification:**
+- `python backtests/backtest_production_v2.py --help` → exit 0,
+  argparse usage as expected.
+- All six `backtests/*.py` argparse-bearing scripts pass `--help`
+  (backtest_production_v2, indicator_optimizer, cpcv_multi_portfolio,
+  cpcv_entry_precompute, cpcv_parameter_optimizer, cpcv_portfolio_grids).
+- Ruff TID251: clean (helper is a free function, doesn't import
+  banned symbol).
+
+**Followup (out of scope):** add a smoke-check pre-commit hook that
+runs `--help` on each backtest entry point — would have caught this
+regression at refactor time, but adds shell complexity to the hook
+chain. Filed as a TODO if user prioritises.
+
 ## v3.137.1 — IB Error 1102 cancels Bug #66 cooldown + state-tracker for connection notifications (PR #58) — 2026-05-03
 
 Fix-up release after a production incident on 2026-05-03 06:21-06:29 UTC produced three
