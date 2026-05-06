@@ -75,10 +75,14 @@ from src.core import (
     PortfolioSnapshot,
     TradingConfig,
 )
-from src.core import (
-    is_crypto as is_crypto_symbol,
-)
 from src.core.asset_class import AssetClass
+
+
+def is_crypto_symbol(symbol: str) -> bool:
+    """AssetClass-based crypto check (legacy ``is_crypto`` is banned via TID251)."""
+    return AssetClass.for_symbol(symbol) is AssetClass.CRYPTO
+
+
 from src.core.symbol_registry import (
     get_cfd_spec,
     get_contract_spec,
