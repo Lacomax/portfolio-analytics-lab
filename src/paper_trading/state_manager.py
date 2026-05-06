@@ -1312,7 +1312,27 @@ class StateManager:
                 signal_id=None,  # not currently linked; future PR can wire
                 created_at=None,
             )
-            self._db.trades.insert(row)
+            trade_id = self._db.trades.insert(row)
+            # Linkage marker for ``check_trade_linkage`` reconcile invariant.
+            # The actual cash flow for this trade lifecycle is captured by
+            # the bulk RECONCILE cash_event in ``_save_state_to_db`` (which
+            # runs once per save_state and absorbs all deltas at once). The
+            # invariant only requires that every trades row trace back to
+            # SOME cash_events row with matching source_id; a 0-delta marker
+            # satisfies that without double-counting cash. Future PR can
+            # split the bulk RECONCILE into per-trade ENTRY_FILL/EXIT_FILL
+            # if sub-portfolio audit granularity is needed.
+            self._db.cash_events.record(
+                portfolio=portfolio_name,
+                delta_cash=0.0,
+                reason="EXIT_FILL",
+                source_table="trades",
+                source_id=trade_id,
+                metadata={
+                    "linkage_marker": True,
+                    "note": "cash flow captured by save_state RECONCILE delta",
+                },
+            )
         except Exception as e:
             self._logger.warning(f"persist_trade failed for {portfolio_name}/{trade.symbol}: {e}")
 

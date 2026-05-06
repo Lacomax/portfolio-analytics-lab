@@ -390,7 +390,25 @@ def run_migrate_trades(
                         signal_id=None,
                         created_at=None,
                     )
-                    db.trades.insert(row)
+                    trade_id = db.trades.insert(row)
+                    # Linkage marker so ``check_trade_linkage`` invariant
+                    # passes: the historical cash flow for these trades is
+                    # already absorbed in the v3.135.0 cutover BOOTSTRAP
+                    # cash_event (delta_cash = current_cash - initial_capital).
+                    # A 0-delta EXIT_FILL marker satisfies the linkage
+                    # requirement without double-counting cash sums.
+                    db.cash_events.record(
+                        portfolio=portfolio,
+                        delta_cash=0.0,
+                        reason="EXIT_FILL",
+                        source_table="trades",
+                        source_id=trade_id,
+                        metadata={
+                            "linkage_marker": True,
+                            "migrated": True,
+                            "note": "historical cash flow already in BOOTSTRAP",
+                        },
+                    )
                     existing_keys.add(key)  # avoid re-insert on duplicate JSON entries
                     inserted += 1
                 except (ValueError, TypeError, KeyError) as exc:

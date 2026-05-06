@@ -1435,6 +1435,13 @@ class TestPersistTrade:
         assert row.shares == 10.0
         assert row.exit_reason == "TARGET"
         assert row.duration_hours == pytest.approx(2.5)
+        # Linkage marker: cash_event with source_table='trades', source_id=trade_id
+        # must exist so check_trade_linkage reconcile invariant passes.
+        events = db.cash_events.for_portfolio("CARVER")
+        linked = [e for e in events if e.source_table == "trades" and e.source_id == row.id]
+        assert len(linked) == 1
+        assert linked[0].delta_cash == 0.0  # marker only — actual cash via RECONCILE
+        assert linked[0].reason == "EXIT_FILL"
 
     def test_persist_trade_pnl_gross_contract(self, db, tmp_path: Path):
         """Trade.pnl (gross) maps to TradeRow.pnl_gross — NEVER pnl_net.

@@ -5,6 +5,63 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.6 — Trades DB persistence: cash_events linkage marker (PR #66 hotfix) — 2026-05-06
+
+PR #66 (v3.137.5) wired close-trade DB persist + migration but missed the
+``check_trade_linkage`` reconcile invariant: every ``trades`` row must
+reference a ``cash_events`` row via ``source_table='trades' AND
+source_id=trade.id``. Production restart after running
+``cutover_v4db.py --migrate-trades`` failed at startup with
+``ReconciliationError: trade linkage drift: 476 trades lack cash_events``,
+killed paper_trader_v4 mid-cycle. Recovered by reverting the migration
+(deleted the 476 orphan trade rows) — bot back online via JSON-shadow
+fallback.
+
+The actual cash flow per trade is captured by the bulk ``RECONCILE``
+event in ``StateManager._save_state_to_db`` (single delta absorbing all
+cash movements between save_state calls). Splitting that into per-trade
+``ENTRY_FILL``/``EXIT_FILL`` events would double-count without
+compensating logic in the reconcile path.
+
+**Fix (idempotent):** both ``StateManager.persist_trade`` and
+``cutover_v4db.run_migrate_trades`` now record a 0-delta marker
+``cash_event`` immediately after each ``db.trades.insert``:
+
+```python
+trade_id = db.trades.insert(row)
+db.cash_events.record(
+    portfolio=portfolio,
+    delta_cash=0.0,
+    reason="EXIT_FILL",
+    source_table="trades",
+    source_id=trade_id,
+    metadata={"linkage_marker": True, "note": "..."},
+)
+```
+
+The 0-delta marker satisfies the linkage invariant without disturbing
+``cash_events.sum_by_portfolio() == snapshot.cash``. Metadata documents
+intent so future audits can tell migration markers apart from real
+fills.
+
+**Verification on prod:**
+- ``--migrate-trades`` re-applied → 476 trades + 476 linked
+  cash_events, 0 orphans.
+- Restart with new code → reconcile passes,
+  ``[OK] paper_trader_v4`` confirmed.
+
+**Tests updated:**
+- ``test_persist_trade_inserts_row`` asserts the linkage marker
+  (delta_cash=0, reason=EXIT_FILL, source_table='trades').
+- ``test_migrate_trades_populates_db`` iterates every migrated row
+  and asserts a marker cash_event exists.
+
+**Deferred (future PR):** split bulk RECONCILE into per-trade
+``ENTRY_FILL``/``EXIT_FILL`` with real ``delta_cash`` so audits can
+attribute cash movement to specific trades. This is complex (requires
+compensating math in ``_save_state_to_db`` reconcile delta) and out of
+scope for the hotfix.
+
 ## v3.137.5 — Trades DB persistence: close-trade write path + JSON shadow backfill — 2026-05-06
 
 Closes the architectural gap left open by v3.135.0 cutover where

@@ -354,6 +354,14 @@ def test_migrate_trades_populates_db(tmp_path: Path, cutover_script: Path, monke
         assert len(smart_rows) == 1
         assert smart_rows[0].symbol == "MES-FUT"
         assert smart_rows[0].multiplier == 5.0
+        # Linkage marker: every migrated trade must have a cash_event row
+        # with source_table='trades' so check_trade_linkage passes.
+        for portfolio_rows in (carver_rows, smart_rows):
+            for tr in portfolio_rows:
+                events = db.cash_events.for_portfolio(tr.portfolio)
+                linked = [e for e in events if e.source_table == "trades" and e.source_id == tr.id]
+                assert len(linked) == 1, f"{tr.portfolio}/{tr.symbol} missing linkage marker"
+                assert linked[0].delta_cash == 0.0
     finally:
         db.close()
         gc.collect()
