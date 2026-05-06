@@ -38,6 +38,10 @@ from typing import Any
 import numpy as np
 
 from backtests.market_params import MarketParams, SimConfig
+from src.calendar.trading_calendar import (
+    _is_exchange_holiday,
+    get_market_for_symbol,
+)
 from src.core.asset_class import AssetClass
 from src.core.commission import calculate_commission
 
@@ -709,8 +713,16 @@ class UnifiedSimulator:
         if signal.get("calendar_blocked", False):
             return
 
+        # Skip exchange holidays (v3.136.0 PR #56 / Bug #208). Production
+        # blocks entries on local-market holidays even when Yahoo OHLCV has
+        # bars on those dates. Crypto trades 24/7 — exempt.
+        if AssetClass.for_symbol(symbol) is not AssetClass.CRYPTO:
+            market = get_market_for_symbol(symbol)
+            if _is_exchange_holiday(market, event.timestamp):
+                return
+
         # B1. Circuit breakers
-        if not self._check_circuit_breakers(state, sim_config, event.timestamp):
+        if not self._check_circuit_breakers(state, sim_config, event.timestamp, portfolio_name):
             return
 
         # B2. Cooldown
@@ -859,19 +871,40 @@ class UnifiedSimulator:
     # =========================================================================
 
     def _check_circuit_breakers(
-        self, state: SimulationState, sim_config: SimConfig, now: datetime
+        self,
+        state: SimulationState,
+        sim_config: SimConfig,
+        now: datetime,
+        portfolio_name: str,
     ) -> bool:
-        """Check all circuit breaker conditions."""
-        # Daily loss check
+        """Check all circuit breaker conditions.
+
+        Per-portfolio daily-loss override + ``initial_capital``-anchored
+        drawdown reference match production semantics (CLAUDE.md Golden
+        Rule #13 / Bug #57 + v3.136.0 PR #54 / Bug #206).
+        """
+        # Daily loss check — per-portfolio override (HYBRID/CARVER/MAX = -5%,
+        # else fall back to ``cb_daily_loss_pct``).
         day_key = now.strftime("%Y-%m-%d")
         daily = state.daily_pnl.get(day_key, 0.0)
         daily_pct = (daily / state.equity * 100) if state.equity > 0 else 0.0
-        if daily_pct <= sim_config.cb_daily_loss_pct:
+        daily_limit = sim_config.cb_daily_loss_pct_overrides.get(
+            portfolio_name.upper(), sim_config.cb_daily_loss_pct
+        )
+        if daily_pct <= daily_limit:
             return False
 
-        # Drawdown check
-        if state.peak_equity > 0:
-            dd_pct = ((state.equity - state.peak_equity) / state.peak_equity) * 100
+        # Drawdown check — anchored on ``initial_capital`` and realized
+        # P&L (CLAUDE.md Golden Rule #13 / Bug #57). Production excludes
+        # unrealized P&L because peak_equity ratchets during a winning
+        # streak and never reports DD vs the original capital again.
+        if sim_config.initial_capital > 0:
+            realized_pnl = sum(t.pnl for t in state.trades)
+            total_fees = sum(t.entry_commission + t.exit_commission for t in state.trades)
+            realized_equity = sim_config.initial_capital + realized_pnl - total_fees
+            dd_pct = (
+                (realized_equity - sim_config.initial_capital) / sim_config.initial_capital * 100
+            )
             if dd_pct <= sim_config.cb_max_drawdown_pct:
                 return False
 
