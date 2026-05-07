@@ -1,15 +1,15 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-04-30
+**Last Updated:** 2026-05-05
 
 ---
 
-## Current State (v3.136.0)
+## Current State (v3.139.0)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.136.0 |
-| **Tests** | 4,057 total (4,050 dev-loop, 7 slow-deselected) / ~130s parallel full suite. +29 in v3.136.0 (PR #53 17 + PR #54 5 + PR #55 4+1 updated + PR #56 3); +6 cbot_grain roll-date tests in v3.135.2; ~21 new tests in v3.135.1 (stabilization bugs #198–#202). |
+| **Version** | v3.139.0 |
+| **Tests** | ~4,097 total (4,094 dev-loop, 7 slow-deselected) / ~130s parallel full suite. +12 in v3.139.0 (V4-DB Phase 3a-1 caller migrations + adapter tests); +12 in v3.137.1 (Error 1102 cooldown + state-tracker); +20 in v3.137.0 (IBC supervisor recovery); +29 in v3.136.0 (PRs #53-56). |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75% — recalibrated from 80% in v3.133.2; single source = `pyproject.toml`) |
@@ -215,7 +215,7 @@ Completed 2026-03-10. Extensive IB integration hardening from Deep Audit v8 thro
 - Decision point: capital scaling based on live performance
 - ~~V4-DB Phase 1 (schema + repos)~~ **DONE** (v3.134.0: 8 repos + TradingDB + ReconcileService)
 - ~~V4-DB Phase 2 (daemon wiring + cutover)~~ **DONE** (v3.135.0: DB-authoritative 2026-04-27, drift=0)
-- **V4-DB Phase 3a (legacy removal)** — PLANNED: remove JSON shadow writes, archive data files, retrofit signals enrichment. Gated: 7-day post-cutover stability. See `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`.
+- **V4-DB Phase 3a-1 (caller migrations)** — IN FLIGHT as PR #62 (2026-05-05): 5 JSON readers routed through `state_manager.load_state` + new `_legacy_adapters` module. PR-A2 (dual-write removal) and PR-A3 (signal_store + legacy migration archival) stacked, each gated 7-day stable. See `docs/superpowers/plans/2026-04-25-v4-db-phase3a.md`.
 
 **Focus**: Production validation of unified executor, not new features.
 

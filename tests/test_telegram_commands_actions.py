@@ -68,6 +68,16 @@ def mock_bot():
     bot._read_ib_live_v4_state = AsyncMock(return_value=None)
     bot._extract_ib_positions = MagicMock(return_value=[])
     bot._check_ib_v4_heartbeat = MagicMock(return_value=(False, None))
+
+    async def _routed_get_cached_state():
+        # PR-A1: route through load_state_dict_db_or_json so the mocked
+        # telegram_daemon.async_read_json (mock_async_read_json fixture)
+        # supplies the state dict via the JSON fallback.
+        from src.telegram._db_helpers import load_state_dict_db_or_json
+
+        return await load_state_dict_db_or_json(bot)
+
+    bot._get_cached_state = AsyncMock(side_effect=_routed_get_cached_state)
     return bot
 
 

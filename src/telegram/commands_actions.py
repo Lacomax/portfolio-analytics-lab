@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 
 from telegram.ext import ContextTypes
 
-from src.paper_trading.constants import STATE_FILE
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
 )
@@ -93,8 +92,6 @@ async def cmd_close(
     msg_text = update.message.text if update.message else "N/A"
     logger.info(f"cmd_close handler called with message: {msg_text!r}")
     try:
-        from telegram_daemon import async_read_json
-
         # Parse args manually (MessageHandler doesn't provide context.args)
         parts = msg_text.split() if msg_text else []
         args = parts[1:] if len(parts) > 1 else []
@@ -183,7 +180,7 @@ async def cmd_close(
                 return
 
             # Paper trading: close all positions from a portfolio
-            state = await async_read_json(STATE_FILE)
+            state = await bot._get_cached_state()
             if state is None:
                 await bot._safe_reply(update, "No state file found.")
                 return
@@ -342,7 +339,7 @@ async def cmd_close(
             return
 
         # Paper trading: single-symbol close
-        state = await async_read_json(STATE_FILE)
+        state = await bot._get_cached_state()
         if state is None:
             await bot._safe_reply(update, "No state file found or read error.")
             return

@@ -203,27 +203,13 @@ async def test_cmd_positions_reads_from_db(
     sm.save_state(portfolios, scan_count=1)
     assert state_file.exists(), "save_state must produce JSON shadow"
 
-    # Monkeypatch module-level STATE_FILE used by cmd_positions
-    monkeypatch.setattr("src.telegram.commands_basic.STATE_FILE", state_file)
+    # PR-A1 (Phase 3a-1): cmd_positions reads via bot._get_cached_state(),
+    # which goes through src.telegram._db_helpers.load_state_dict_db_or_json.
+    # In this test we hand the seeded state dict directly so the cached
+    # state path resolves without touching telegram_daemon.async_read_json.
+    from src.paper_trading._legacy_adapters import load_legacy_state_via_sm
 
-    # Two patches are required: STATE_FILE redirects which path cmd_positions passes
-    # to async_read_json; the async_read_json patch replaces the reader with one that
-    # reads the redirected path. Removing either patch causes cmd_positions to early-
-    # return "V4 no ha iniciado aun" because the production STATE_FILE doesn't exist
-    # in the test's tmp_path.
-    #
-    # Patch async_read_json in telegram_daemon so cmd_positions (which imports
-    # it at call time via `from telegram_daemon import async_read_json`) reads
-    # the tmp_path file instead of the production path.
-    import json as _json
-    from typing import cast
-
-    async def _fake_async_read_json(path: Path) -> dict[str, object]:
-        if path.exists():
-            return cast(dict[str, object], _json.loads(path.read_text(encoding="utf-8")))
-        return {}
-
-    monkeypatch.setattr("telegram_daemon.async_read_json", _fake_async_read_json)
+    state_dict = load_legacy_state_via_sm(sm, initial_capital=10000.0)
 
     bot = MagicMock()
     bot._has_message = MagicMock(return_value=True)
@@ -233,6 +219,7 @@ async def test_cmd_positions_reads_from_db(
     bot._truncate_message = lambda msg: msg
     bot._check_ib_v4_heartbeat = MagicMock(return_value=(False, None))
     bot._fetch_prices_with_timeout = AsyncMock(return_value={})
+    bot._get_cached_state = AsyncMock(return_value=state_dict)
 
     from src.telegram.commands_basic import cmd_positions
 
@@ -475,9 +462,7 @@ async def test_cmd_close_validates_against_db(
     seeded_db: TradingDB, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """/close SYMBOL queues close request after DB→JSON dual-write seeds the position."""
-    import json as _json
     from datetime import UTC, datetime
-    from typing import cast
 
     from src.core.types import Position
     from src.paper_trading.portfolio import Portfolio
@@ -524,18 +509,11 @@ async def test_cmd_close_validates_against_db(
         "src.utils.close_queue._LEGACY_IB_FILE", tmp_path / "ib_close_requests.json"
     )
 
-    # Redirect STATE_FILE used by cmd_close to our seeded state file
-    import src.telegram.commands_actions as actions_module
+    # PR-A1 (Phase 3a-1): cmd_close paper path reads via bot._get_cached_state()
+    # — same pattern as test_cmd_positions_reads_from_db above.
+    from src.paper_trading._legacy_adapters import load_legacy_state_via_sm
 
-    monkeypatch.setattr(actions_module, "STATE_FILE", state_file)
-
-    # Patch async_read_json in telegram_daemon so the handler reads our tmp file
-    async def _fake_async_read_json(path: Path) -> dict[str, object]:
-        if path.exists():
-            return cast(dict[str, object], _json.loads(path.read_text(encoding="utf-8")))
-        return {}
-
-    monkeypatch.setattr("telegram_daemon.async_read_json", _fake_async_read_json)
+    state_dict = load_legacy_state_via_sm(sm, initial_capital=10000.0)
 
     # Build bot mock — IB disconnected so handler takes the paper path
     bot = MagicMock()
@@ -545,6 +523,7 @@ async def test_cmd_close_validates_against_db(
     bot._invalidate_state_cache = AsyncMock()
     bot._check_ib_v4_heartbeat = MagicMock(return_value=(False, None))
     bot._read_ib_live_v4_state = AsyncMock(return_value=None)
+    bot._get_cached_state = AsyncMock(return_value=state_dict)
 
     # Build update with /close AAPL HYBRID message text
     update = MagicMock()

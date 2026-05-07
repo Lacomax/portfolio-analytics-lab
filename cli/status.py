@@ -126,22 +126,28 @@ def get_paper_trading_status() -> dict[str, Any]:
 
 
 def get_signals_status() -> dict[str, Any]:
-    """Get recent signals summary."""
+    """Get recent signals summary from V4-DB (data/trading.db)."""
     try:
-        from src.persistence.signal_store import SignalStore
+        from src.persistence.trading_db import TradingDB
 
-        store = SignalStore()
+        db_path = Path(__file__).parent.parent / "data" / "trading.db"
+        if not db_path.exists():
+            return {"error": "trading.db not found"}
 
-        signals = store.get_recent_signals(hours=24)
-        actionable = [s for s in signals if abs(s.get("score", 0)) >= 40]
-
-        best = max(signals, key=lambda x: abs(x.get("score", 0))) if signals else None
-
-        return {
-            "total_24h": len(signals),
-            "actionable": len(actionable),
-            "best": {"symbol": best.get("symbol"), "score": best.get("score")} if best else None,
-        }
+        db = TradingDB(path=db_path)
+        try:
+            rows = db.signals.get_recent(hours=24, limit=1000)
+            actionable = [r for r in rows if abs(r.score) >= 40]
+            best = max(rows, key=lambda r: abs(r.score)) if rows else None
+            return {
+                "total_24h": len(rows),
+                "actionable": len(actionable),
+                "best": (
+                    {"symbol": best.symbol, "score": best.score} if best is not None else None
+                ),
+            }
+        finally:
+            db.close()
     except Exception as e:
         return {"error": str(e)}
 

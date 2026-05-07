@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -480,13 +480,13 @@ async def test_positions_shows_ib_section():
     bot._safe_reply = AsyncMock()
     bot._truncate_message.side_effect = lambda x: x
     bot._fetch_prices_with_timeout = AsyncMock(return_value={})
+    bot._get_cached_state = AsyncMock(return_value=state)
 
     update = MagicMock()
     update.message.text = "/positions"
     context = MagicMock()
 
-    with patch("telegram_daemon.async_read_json", new_callable=AsyncMock, return_value=state):
-        await cmd_positions(update, context, bot)
+    await cmd_positions(update, context, bot)
 
     # Check that _safe_reply was called with IB section (same format as paper)
     call_args = bot._safe_reply.call_args

@@ -15,6 +15,7 @@ Fixtures:
 """
 
 import sys
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -152,7 +153,18 @@ def mock_bot():
     bot._truncate_message = MagicMock(side_effect=lambda x: x)
     bot._format_error = MagicMock(return_value="Error message")
     bot._invalidate_state_cache = AsyncMock()
-    bot._get_cached_state = AsyncMock(return_value=None)
+
+    async def _routed_get_cached_state() -> Any:
+        # PR-A1 (Phase 3a-1): _get_cached_state delegates to load_state_dict_db_or_json,
+        # which prefers V4-DB and falls back to async_read_json when bot.trading_db
+        # is not a real TradingDB. MagicMock bot.trading_db => fallback path =>
+        # mock_telegram_daemon's mocked async_read_json is invoked, preserving the
+        # historical "mock_async_read_json.return_value = SAMPLE_STATE" test idiom.
+        from src.telegram._db_helpers import load_state_dict_db_or_json
+
+        return await load_state_dict_db_or_json(bot)
+
+    bot._get_cached_state = AsyncMock(side_effect=_routed_get_cached_state)
     bot._read_ib_live_v4_state = AsyncMock(return_value=None)
     bot._build_ib_portfolio_data = MagicMock(return_value=None)
     bot._extract_ib_positions = MagicMock(return_value=[])

@@ -11,13 +11,52 @@ Phase 3b extraction.  See
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from src.persistence.trading_db import TradingDB
     from src.persistence.trading_db.dtos import SignalRow
     from telegram_daemon import TradingTelegramBot
+
+
+async def load_state_dict_db_or_json(bot: TradingTelegramBot) -> dict[str, Any] | None:
+    """Build the legacy state dict, preferring V4-DB over paper_trading_v4.json.
+
+    DB path (preferred, used when ``bot.trading_db`` is a real TradingDB):
+    constructs a StateManager bound to the DB and calls
+    ``load_legacy_state_via_sm``, which assembles the standard 5 portfolios
+    from the snapshots/positions/cash_events tables and renders the legacy
+    ``{"portfolios": {...}, "metadata": {...}}`` dict shape.
+
+    Fallback (used in tests with mock bots OR pre-cutover environments):
+    reads ``paper_trading_v4.json`` directly via the existing
+    ``async_read_json`` helper from telegram_daemon. PR-A2 (post-A1
+    stabilization) will remove this fallback once the JSON dual-write
+    path is gone.
+
+    Returns ``None`` when neither source can produce a state dict, so
+    callers can present "V4 no ha iniciado aun" to the user.
+    """
+    if (db := get_trading_db(bot)) is not None:
+        from src.paper_trading._legacy_adapters import load_legacy_state_via_sm
+        from src.paper_trading.state_manager import StateManager
+
+        base = Path(__file__).resolve().parents[2] / "data"
+        sm = StateManager(
+            state_file=base / "paper_trading_v4.json",
+            decisions_file=base / "v4_decisions.jsonl",
+            signals_file=base / "v4_signals.json",
+            trading_db=db,
+        )
+        return await asyncio.to_thread(load_legacy_state_via_sm, sm)
+
+    from src.paper_trading.constants import STATE_FILE
+    from telegram_daemon import async_read_json
+
+    return await async_read_json(STATE_FILE)
 
 
 def get_trading_db(bot: TradingTelegramBot) -> TradingDB | None:

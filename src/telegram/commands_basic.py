@@ -24,7 +24,6 @@ from typing import TYPE_CHECKING, Any
 from telegram.ext import ContextTypes
 
 from src.core.commission import calculate_overnight_fee, count_overnights
-from src.paper_trading.constants import STATE_FILE
 from src.telegram._db_helpers import get_trading_db, trade_row_to_dict
 from src.telegram.formatters import (
     extract_portfolios as _extract_portfolios,
@@ -758,9 +757,7 @@ async def cmd_positions(
     if not await bot._check_rate_limit(update):
         return
     try:
-        from telegram_daemon import async_read_json
-
-        state = await async_read_json(STATE_FILE)
+        state = await bot._get_cached_state()
 
         if state is None:
             await bot._safe_reply(update, "V4 no ha iniciado aun")
@@ -1061,8 +1058,6 @@ async def cmd_trades(
     if not await bot._check_rate_limit(update):
         return
     try:
-        from telegram_daemon import async_read_json
-
         # Portfolio alias mapping (user input -> internal key)
         portfolio_aliases: dict[str, str] = {
             "CON": "conservative",
@@ -1115,8 +1110,8 @@ async def cmd_trades(
                     "trades_history": [trade_row_to_dict(r) for r in rows],
                 }
         else:
-            # --- JSON fallback ---
-            state = await async_read_json(STATE_FILE)
+            # --- Cached-state fallback (DB-aware via _get_cached_state) ---
+            state = await bot._get_cached_state()
             if state is None:
                 await bot._safe_reply(update, "V4 no ha iniciado aun")
                 return

@@ -22,8 +22,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from src.utils.file_io import safe_read_json
-
 # =============================================================================
 # SYMBOL CLASSIFICATION
 # =============================================================================
@@ -134,26 +132,33 @@ def calc_region_stats(trades: list[dict[str, Any]], region: str) -> dict[str, An
 
 
 def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Load all trades and portfolio state from paper_trading_v4.json.
+    """Load all trades and portfolio state from V4-DB (data/trading.db).
 
     Returns:
         Tuple of (all_trades, portfolio_state) where portfolio_state maps
         portfolio short name (CON/HYB/SMT/CVR/MAX) to its saved state dict.
-
-    Note (V4-DB Phase 2): paper_trading_v4.json is kept current via StateManager's
-    dual-write (DB + JSON). If a future cutover removes the JSON shadow, this loader
-    should migrate to TradingDB.snapshots + trades queries.
     """
-    data_file = Path(__file__).parent.parent / "data" / "paper_trading_v4.json"
+    from src.paper_trading._legacy_adapters import load_legacy_state_via_sm
+    from src.paper_trading.state_manager import StateManager
+    from src.persistence.trading_db import TradingDB
 
-    if not data_file.exists():
-        print(f"Error: {data_file} not found")
+    base = Path(__file__).parent.parent / "data"
+    db_path = base / "trading.db"
+    if not db_path.exists():
+        print(f"Error: {db_path} not found")
         sys.exit(1)
 
-    data = safe_read_json(str(data_file), default=None)
-    if data is None:
-        print(f"Error: Failed to parse {data_file}")
-        sys.exit(1)
+    db = TradingDB(path=db_path)
+    try:
+        sm = StateManager(
+            state_file=base / "paper_trading_v4.json",
+            decisions_file=base / "v4_decisions.jsonl",
+            signals_file=base / "v4_signals.json",
+            trading_db=db,
+        )
+        state = load_legacy_state_via_sm(sm, initial_capital=10000.0)
+    finally:
+        db.close()
 
     pf_name_map = {
         "conservative": "CON",
@@ -166,7 +171,7 @@ def load_trades() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     all_trades = []
     portfolio_state = {}
     for portfolio_name, short_name in pf_name_map.items():
-        portfolio_data = data.get(portfolio_name, {})
+        portfolio_data = state["portfolios"].get(portfolio_name, {})
         portfolio_state[short_name] = {
             "total_pnl": float(portfolio_data.get("total_pnl", 0)),
             "equity": float(portfolio_data.get("equity", 0)),

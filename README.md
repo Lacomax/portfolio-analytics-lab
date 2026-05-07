@@ -1,10 +1,10 @@
-# Trading Bot v3.137.1
+# Trading Bot v3.139.0
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 4089+](https://img.shields.io/badge/tests-4089%2B%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 4094+](https://img.shields.io/badge/tests-4094%2B%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -21,7 +21,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **SQLite Trade Database** - `data/trading.db` authoritative since v3.135.0 (DB cutover 2026-04-27); legacy JSON dual-write shadow preserved for Phase 3 removal
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%; single source = `pyproject.toml`)
-- **4,089 Tests** - 100% pass rate (4,082 dev-loop + 7 slow-deselected; + 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
+- **4,094 Tests** - 100% pass rate (4,094 dev-loop + 7 slow-deselected; + 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -268,7 +268,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 208 recurring bug patterns (incl. #205 trading-on-closed-exchange creates IB orphans — three sub-bugs unified: calendar `t >= close_time` fallback + trail-stops on stale post-close ticks + queue dedup mixing Yahoo+IB symbols; #206 per-portfolio `daily_loss_limit` overrides for CARVER-sized portfolios; #207 estimator-vs-truth split — paper estimate at decision time, real IB commission at record time, accumulator stays paper for cash consistency; #208 calendar correctness must include exchange holidays, not just hours/weekends) |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 210+ recurring bug patterns (latest: #211 connection-state notifications must use a state-tracker not `is_connected`; #210 Error 1102 must cancel Bug #66 cooldown; #209 paper-account `AutoRestartTime` token rejection; #208 calendar correctness must include exchange holidays — see CHANGELOG for full release map) |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -292,6 +292,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.139.0** (2026-05-05): V4-DB Phase 3a-1 — caller migrations (PR-A1 / PR #62). New `src/paper_trading/_legacy_adapters.py` (3 helpers: `portfolio_to_legacy_dict`, `portfolios_to_legacy_state`, `load_legacy_state_via_sm`); 5 JSON readers (cli/status, cli/stats, Telegram /status /positions /close paper, Dashboard /api/data) migrated to `state_manager.load_state` (DB-first via TradingDB facade). JSON dual-write still active — PR-A2 (dual-write removal, gated 7-day stable) is the next step. Net +86 LOC offset by stack-net negative (PR-A2 ~-50, PR-A3 ~-450). 4,094 dev-loop / ~4,097 total tests.
 - **v3.137.1** (2026-05-03): IB 1102 cooldown + notification fix (PR #58). Production incident 06:21-06:29 UTC sent three false "IB DISCONNECTED" Telegrams during a 1100→1102 flap with no matching RECONNECTED. `_on_error` clears `_last_error_1100_time` and `_needs_reconnect` on Error 1102; `ensure_connected()` short-circuits when cooldown is active but heartbeat round-trip succeeds; new `_ib_last_notified_state` state-tracker + pure helper `_ib_connection_transition()` replace the (was_connected, now_connected) status comparison. New Bug patterns #210, #211. ~12 new tests, 4,089 total.
 - **v3.137.0** (2026-05-02): IBC supervisor recovery (PR #57). New `src/utils/ibc_command.py` (`restart_ibc()` over IBC CommandServer port 7462), `IBKRConnector.disconnect_duration_s` property, main loop `_maybe_restart_ibc_via_command_server()` fires when disconnect ≥ 5 min outside the 06:55-07:20 UTC IBKR reset window with a 30-min anti-spam cooldown. Reset-window block restored (supersedes the v3.135.2 disable — backoff alone could not recover from a TWS-level UI block). IBC config: `AutoRestartTime=` blank (paper-account token re-login broken — IbcAlpha/IBC #345); daily `ColdRestartTime=10:00`. New Bug pattern #209. ~20 new tests, 4,077 total.
 - **v3.136.0** (2026-04-30): Post-cutover stabilization cluster (4 PRs). PR #53: three sub-bugs unified (calendar EOD fallback, trail-stops on stale ticks, queue dedup mixing Yahoo+IB) — IB orphans root-caused, 17 new tests. PR #54: per-portfolio `daily_loss_limit_overrides` (HYBRID/CARVER/MAX → -5.0%, others -3.0%) so CARVER-sized swings stop tripping the SMART-calibrated cap, 5 new tests. PR #55: real IB commissions on Trade record when `ib_execution` available; estimator stays for decision time + accumulator stays paper for cash consistency, 4 new tests + 1 updated. PR #56: `MARKET_HOLIDAYS_2026` table covering 12 markets — URGENT for Friday 2026-05-01 Labour Day across EU, 3 new tests. New Bug patterns #205-#208. 4,050 dev-loop / 4,057 total tests.
