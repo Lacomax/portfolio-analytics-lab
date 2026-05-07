@@ -266,6 +266,54 @@ runs `--help` on each backtest entry point — would have caught this
 regression at refactor time, but adds shell complexity to the hook
 chain. Filed as a TODO if user prioritises.
 
+## v3.137.2 — Fix decision_type "ENTER" → "ENTRY" so DB persists entry decisions — 2026-05-06
+
+Fixes a silent schema mismatch where `entry_pipeline.enter_position` called
+`state_manager.log_decision("ENTER", ...)` but the DB enum
+(`src/persistence/trading_db/repositories/decisions.py::VALID_TYPES`) only
+accepts `{"SCAN", "SKIP", "ENTRY", "EXIT", "REJECTED"}`. Each entry produced
+a `WARNING: Decision not written to DB: type 'ENTER' not in [...]`; the JSONL
+shadow at `data/v4_decisions.jsonl` captured the row, so no data was lost,
+but the DB `decisions` table missed every entry decision since the v3.135.0
+cutover. Detected in 2026-05-06 log review (5 occurrences during the
+2026-05-05 trading session).
+
+**Single-site code change:**
+- `src/paper_trading/entry_pipeline.py:1213` — `"ENTER"` → `"ENTRY"`.
+
+**Test alignment:**
+- `tests/test_entry_pipeline.py::test_entry_logs_decision` asserts
+  `call_args[0][0] == "ENTRY"`.
+- `tests/test_state_manager.py::test_log_decision` and
+  `::test_log_multiple_decisions` use `"ENTRY"` to match the canonical
+  enum.
+
+**Not changed (intentional):**
+- `src/paper_trading/state_manager.py:1140` — `recommendation = "ENTER"`
+  is a `Signal.recommendation` field, separate scope. Tests in
+  `test_signal_store_db_migration.py` use the same literal as the live
+  contract.
+- `tests/test_file_io.py` JSONL fixtures — exercise the legacy JSONL
+  fallback path which accepts arbitrary strings; unchanged for backward
+  read compatibility with historical decision logs.
+- `backtests/utils/decision_logger.py` — independent decision logger,
+  no DB write path.
+- Historical `data/v4_decisions.jsonl` — not rewritten; greps in
+  `docs/TROUBLESHOOTING.md` covering `"type":"ENTER"` remain valid for
+  pre-fix data.
+
+**Backfill applied in this PR:** new `scripts/backfill_decisions.py`
+parses `data/v4_decisions.jsonl`, filters rows with `type='ENTER'`,
+and replays them as `type='ENTRY'` in DB `decisions` preserving the
+original timestamp. Idempotent (skips on `(ts, portfolio, symbol,
+type='ENTRY')` match). Default mode is `--dry-run`; `--apply` writes.
+Executed once on 2026-05-06 against `data/trading.db` and recovered
+4 entries from the 2026-05-06 04:48 MET-FUT cycle (HYBRID/SMART/
+CARVER/MAX). Older entries from cutover (2026-04-27) onward were
+already evicted from the JSONL by rotation and are not recoverable —
+the `decisions` table will simply be missing those audit rows;
+positional/trade history in `positions` and `trades` is unaffected.
+
 ## v3.137.1 — IB Error 1102 cancels Bug #66 cooldown + state-tracker for connection notifications (PR #58) — 2026-05-03
 
 Fix-up release after a production incident on 2026-05-03 06:21-06:29 UTC produced three

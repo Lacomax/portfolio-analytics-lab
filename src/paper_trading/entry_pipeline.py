@@ -1210,7 +1210,7 @@ class EntryPipeline:
         )
 
         self.state_manager.log_decision(
-            "ENTER",
+            "ENTRY",
             portfolio.name,
             symbol,
             f"{direction} @ ${entry_price:.4f}",
