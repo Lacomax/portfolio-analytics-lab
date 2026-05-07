@@ -418,6 +418,21 @@ def build_api_data_response(
             trading_db=trading_db,
         )
         state = load_legacy_state_via_sm(sm, initial_capital=10000.0)
+        # Inject canonical daily equity history per portfolio from snapshots.
+        # The dashboard's app.js previously reconstructed equity by walking
+        # ``trades_history`` — that approach diverges from reality whenever
+        # the trades list loses entries (e.g. partial-exit filtering when
+        # DB.trades is the source — v3.137.7 incident). Snapshots are
+        # immutable and store the actual equity the bot saw at each save,
+        # so they are the canonical source for the time series.
+        for pname_lower, pdata in state.get("portfolios", {}).items():
+            if not isinstance(pdata, dict):
+                continue
+            try:
+                history = trading_db.snapshots.daily_equity_history(pname_lower.upper(), days=30)
+            except Exception:
+                history = []
+            pdata["equity_history"] = [{"date": d, "equity": eq} for d, eq in history]
     else:
         path = state_path or STATE_FILE
         state = load_json(path)

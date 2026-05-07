@@ -68,3 +68,30 @@ class SnapshotsRepo:
             "  ON s.portfolio = latest.portfolio AND s.ts = latest.mx"
         ).fetchall()
         return {r["portfolio"]: SnapshotRow.from_row(r) for r in rows}
+
+    def daily_equity_history(self, portfolio: str, days: int = 30) -> list[tuple[str, float]]:
+        """Return ``[(date_yyyy_mm_dd, equity), ...]`` — last snapshot per day.
+
+        Used by the dashboard equity-curve renderer in place of reconstructing
+        equity by walking ``trades_history``. The trades-walk approach
+        diverges from reality whenever the trades list loses entries
+        (e.g. partial-exit filtering when DB.trades is the source) — see
+        v3.137.7 incident. Snapshots are immutable and store the actual
+        equity value the bot saw at each save_state cycle, so they are the
+        canonical source of truth for the historical equity curve.
+
+        ``days`` caps the lookback window to avoid shipping months of
+        history; the equity curve typically renders 30 days max anyway.
+        """
+        conn = self._conn()
+        rows = conn.execute(
+            "SELECT substr(ts, 1, 10) AS date, equity "
+            "FROM snapshots s WHERE portfolio = ? "
+            "  AND ts >= date('now', '-' || ? || ' days') "
+            "  AND ts = (SELECT MAX(s2.ts) FROM snapshots s2 "
+            "            WHERE s2.portfolio = s.portfolio "
+            "              AND substr(s2.ts, 1, 10) = substr(s.ts, 1, 10)) "
+            "ORDER BY ts",
+            (portfolio, days),
+        ).fetchall()
+        return [(r["date"], float(r["equity"])) for r in rows]

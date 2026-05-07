@@ -5,6 +5,75 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.7 — Dashboard equity curve: read from DB snapshots not trades-history reconstruction — 2026-05-07
+
+The Equity Curves chart in the live dashboard was reconstructing per-day
+equity by walking each portfolio's ``trades_history`` and accumulating
+``pnl - entry_commission - exit_commission``. That approach diverged from
+reality the moment the trades list lost rows — exactly what happened
+during the 2026-05-06 PR #66 incident, where:
+
+1. ``cutover_v4db.py --migrate-trades`` populated DB.trades with
+   non-partial trades only (113 of 151 for CARVER; 38 partials filtered
+   because the schema lacks an ``is_partial`` column).
+2. Bot restart → ``state_manager.load_state`` chose DB-backed trades
+   over JSON shadow (DB no longer empty so the fallback in
+   ``state_manager.py:251`` did not fire).
+3. ``Portfolio.trades`` in memory had 113 rows. ``save_state`` then
+   serialised that back to ``data/paper_trading_v4.json`` —
+   **overwriting the original 151-row JSON shadow** with the
+   DB-derived subset.
+4. App.js walked the surviving 103 CARVER trades and reconstructed
+   equity → showed the curve dipping to ~\$8,500 around 2026-05-05/06
+   and then jumping back to \$11,032 on the live "today" point.
+
+The bot's actual operation was never wrong — current equity stayed
+correct (~\$11K). Only the historical reconstruction in the chart was
+distorted: ~\$2,025 of realised P&L got mis-attributed when ~38
+partial-profit trades were dropped.
+
+**Canonical source (used now):** ``snapshots`` table is immutable,
+written once per save_state cycle, and stores the actual equity the
+bot saw at that moment. CARVER snapshots show equity \$10,871-\$11,504
+across the full 30-day window — never below \$10K, matching the
+operator's lived experience.
+
+**Changes:**
+
+1. ``SnapshotsRepo.daily_equity_history(portfolio, days=30)`` —
+   new method. Returns ``[(date, equity), ...]`` collapsing intra-day
+   rows to last-of-day. SQL is a self-join filtering each row's
+   ``ts`` to the max ``ts`` for its (portfolio, date) bucket.
+2. ``serve_dashboard.build_api_data_response`` — when ``trading_db``
+   is supplied, injects ``equity_history`` per portfolio into the
+   ``/api/data`` payload.
+3. ``scripts/dashboard_static/app.js`` equity-curve renderer
+   (~lines 615-680) — prefers ``pd.equity_history`` (canonical) when
+   present; falls back to the trades-walk reconstruction when
+   missing. The ``today`` point is still overridden with
+   ``pdata.equity`` so the curve ends at the live value, not the
+   last 5-min snapshot.
+
+**Tests (3 new):**
+
+- ``test_daily_equity_history_returns_last_per_day`` — same day, two
+  snapshots → last-of-day equity wins.
+- ``test_daily_equity_history_partitions_by_portfolio`` —
+  cross-portfolio rows do not leak.
+- ``test_daily_equity_history_respects_days_window`` — snapshots
+  older than ``days`` are excluded.
+
+**Not addressed (deferred):** the underlying JSON-shadow corruption
+from the 2026-05-06 incident is not undone — those 38 CARVER
+partial-profit rows were genuinely overwritten. The dashboard now
+shows the correct equity curve regardless because it sources from
+snapshots. Going forward, post PR #66 + #67, all new trades are
+persisted to DB (not relying on JSON shadow), and the linkage marker
+keeps the reconcile invariant happy. A future PR can extend the
+``trades`` schema with ``is_partial`` so partial-exit cash flow is
+first-class in DB queries and ``aggregate_counters`` doesn't
+over-count.
+
 ## v3.137.6 — Trades DB persistence: cash_events linkage marker (PR #66 hotfix) — 2026-05-06
 
 PR #66 (v3.137.5) wired close-trade DB persist + migration but missed the

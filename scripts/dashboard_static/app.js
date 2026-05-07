@@ -621,18 +621,32 @@ function renderEquityCurve(data) {
   const pfTrades = {};
   const pfInitials = {};
 
+  // Prefer DB-backed daily snapshot history when present (canonical, immutable
+  // values the bot wrote at each save_state cycle). Falls back to trades-based
+  // reconstruction when missing (pre-cutover state files, IB live aggregate).
+  // The trades-walk approach diverges from reality whenever the trades list
+  // loses entries (e.g. partial-exit filtering — v3.137.7 incident).
+  const pfHistory = {};
   for (const pname of PORTFOLIO_ORDER) {
     const pd = portfolios[pname];
     if (!pd || typeof pd !== "object") continue;
     const trades = [...(pd.trades_history || [])].sort((a, b) => (a.exit_time || "").localeCompare(b.exit_time || ""));
+    const history = Array.isArray(pd.equity_history) ? pd.equity_history : [];
     const initial = pd.initial_capital || 10000;
     const eqNow = pd.equity || initial;
-    if (!trades.length && Math.abs(eqNow - initial) < 0.01 && pname !== "ib_live") continue;
+    if (!trades.length && !history.length && Math.abs(eqNow - initial) < 0.01 && pname !== "ib_live") continue;
     pfTrades[pname] = trades;
+    pfHistory[pname] = history;
     pfInitials[pname] = initial;
-    for (const t of trades) {
-      const xt = (t.exit_time || "").slice(0, 10);
-      if (xt) allDates.add(xt);
+    for (const h of history) {
+      if (h && h.date) allDates.add(h.date);
+    }
+    if (!history.length) {
+      // Fallback path — no snapshot history. Date-set must come from trades.
+      for (const t of trades) {
+        const xt = (t.exit_time || "").slice(0, 10);
+        if (xt) allDates.add(xt);
+      }
     }
     allDates.add(today);
   }
@@ -649,20 +663,34 @@ function renderEquityCurve(data) {
     const color = PORTFOLIO_COLORS[pname] || "#888";
     const short = PORTFOLIO_SHORT[pname] || pname.slice(0, 3).toUpperCase();
     const initial = pfInitials[pname] || 10000;
-    let eq = initial;
+    const history = pfHistory[pname] || [];
     const eqByDate = {};
 
-    for (const t of trades) {
-      const grossPnl = n(t.pnl);
-      const entryComm = n(t.entry_commission);
-      const exitComm = n(t.exit_commission);
-      eq += grossPnl - entryComm - exitComm;
-      const d = (t.exit_time || "").slice(0, 10);
-      if (d) eqByDate[d] = Math.round(eq * 100) / 100;
+    if (history.length) {
+      // Canonical path: snapshot equity per day.
+      for (const h of history) {
+        if (h && h.date && typeof h.equity === "number") {
+          eqByDate[h.date] = Math.round(h.equity * 100) / 100;
+        }
+      }
+    } else {
+      // Fallback: reconstruct from trades_history (pre-DB or IB live).
+      let eq = initial;
+      for (const t of trades) {
+        const grossPnl = n(t.pnl);
+        const entryComm = n(t.entry_commission);
+        const exitComm = n(t.exit_commission);
+        eq += grossPnl - entryComm - exitComm;
+        const d = (t.exit_time || "").slice(0, 10);
+        if (d) eqByDate[d] = Math.round(eq * 100) / 100;
+      }
     }
-    // Live equity as final point
+    // Live equity as final point — always overrides today from snapshots
+    // so the visible curve ends at the current live value (not the last
+    // 5-min cycle's snapshot).
     const pdata = portfolios[pname] || {};
-    eqByDate[today] = Math.round((pdata.equity || eq) * 100) / 100;
+    const eqLive = pdata.equity ?? initial;
+    eqByDate[today] = Math.round(eqLive * 100) / 100;
 
     const dataArr = [];
     let lastEq = initial;

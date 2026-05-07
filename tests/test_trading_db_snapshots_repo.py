@@ -72,3 +72,51 @@ def test_latest_per_portfolio_partitions(repo: SnapshotsRepo) -> None:
 
 def test_latest_returns_none_when_empty(repo: SnapshotsRepo) -> None:
     assert repo.latest("HYBRID") is None
+
+
+def test_daily_equity_history_returns_last_per_day(repo: SnapshotsRepo) -> None:
+    """``daily_equity_history`` collapses intra-day snapshots to last-of-day.
+
+    Mirrors what the dashboard ``app.js`` equity-curve renderer needs:
+    one (date, equity) pair per day, with the most recent snapshot's
+    equity for that day.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    today = datetime.now(UTC).date()
+    yest = today - timedelta(days=1)
+    # Same day, two snapshots — last one's equity should win
+    repo.insert(_sample(ts=f"{today}T08:00:00+00:00", equity=10100))
+    repo.insert(_sample(ts=f"{today}T16:00:00+00:00", equity=10250))
+    repo.insert(_sample(ts=f"{yest}T18:00:00+00:00", equity=9950))
+    history = repo.daily_equity_history("HYBRID", days=7)
+    by_date = dict(history)
+    assert by_date[str(today)] == 10250.0  # last-of-today wins
+    assert by_date[str(yest)] == 9950.0
+
+
+def test_daily_equity_history_partitions_by_portfolio(repo: SnapshotsRepo) -> None:
+    """Cross-portfolio rows do not leak into a single portfolio's history."""
+    from datetime import UTC, datetime
+
+    today = datetime.now(UTC).date()
+    repo.insert(_sample(portfolio="HYBRID", ts=f"{today}T10:00:00+00:00", equity=10100))
+    repo.insert(_sample(portfolio="CARVER", ts=f"{today}T10:00:00+00:00", equity=10500))
+    hyb = repo.daily_equity_history("HYBRID", days=7)
+    car = repo.daily_equity_history("CARVER", days=7)
+    assert dict(hyb)[str(today)] == 10100.0
+    assert dict(car)[str(today)] == 10500.0
+
+
+def test_daily_equity_history_respects_days_window(repo: SnapshotsRepo) -> None:
+    """Snapshots older than the ``days`` window are excluded."""
+    from datetime import UTC, datetime, timedelta
+
+    today = datetime.now(UTC).date()
+    far_past = today - timedelta(days=60)
+    repo.insert(_sample(ts=f"{today}T10:00:00+00:00", equity=10100))
+    repo.insert(_sample(ts=f"{far_past}T10:00:00+00:00", equity=8000))
+    history = repo.daily_equity_history("HYBRID", days=30)
+    by_date = dict(history)
+    assert str(today) in by_date
+    assert str(far_past) not in by_date
