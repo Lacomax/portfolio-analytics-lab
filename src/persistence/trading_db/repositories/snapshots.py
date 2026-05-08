@@ -83,15 +83,19 @@ class SnapshotsRepo:
         ``days`` caps the lookback window to avoid shipping months of
         history; the equity curve typically renders 30 days max anyway.
         """
+        # GROUP BY pattern with MAX(ts): SQLite returns the ``equity`` from
+        # the row that has the MAX(ts) within each group (documented bare-
+        # column-with-aggregate behaviour). O(N) with an index on
+        # (portfolio, ts) — vs an O(N²) correlated subquery that hung the
+        # dashboard at ~12K snapshots per portfolio (incident 2026-05-08).
         conn = self._conn()
         rows = conn.execute(
-            "SELECT substr(ts, 1, 10) AS date, equity "
-            "FROM snapshots s WHERE portfolio = ? "
+            "SELECT substr(ts, 1, 10) AS date, equity, MAX(ts) AS max_ts "
+            "FROM snapshots "
+            "WHERE portfolio = ? "
             "  AND ts >= date('now', '-' || ? || ' days') "
-            "  AND ts = (SELECT MAX(s2.ts) FROM snapshots s2 "
-            "            WHERE s2.portfolio = s.portfolio "
-            "              AND substr(s2.ts, 1, 10) = substr(s.ts, 1, 10)) "
-            "ORDER BY ts",
+            "GROUP BY substr(ts, 1, 10) "
+            "ORDER BY date",
             (portfolio, days),
         ).fetchall()
         return [(r["date"], float(r["equity"])) for r in rows]

@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.9 — Snapshots daily_equity_history: O(N²) → O(N) (PR #69 hotfix) — 2026-05-08
+
+PR #68 (v3.137.7) introduced ``SnapshotsRepo.daily_equity_history`` with
+a correlated-subquery SQL pattern that was O(N²) per portfolio. The unit
+tests passed because they used ~3 rows; against the live DB at ~12K
+snapshots per portfolio (5 portfolios = 60K rows), each call took
+seconds and **the dashboard hung mid-bootstrap** building
+``/api/data``. Browser saw "no carga" — port 8050 listening but
+single-threaded HTTP server blocked on the slow query.
+
+**Fix:** rewrite the SQL using SQLite's documented ``MIN/MAX + bare
+column`` aggregate behaviour (https://www.sqlite.org/lang_select.html#bareagg) —
+when the aggregate is ``MAX(ts)`` and another column appears bare, that
+column takes the value from the row with the maximum timestamp:
+
+```sql
+SELECT substr(ts, 1, 10) AS date, equity, MAX(ts) AS max_ts
+FROM snapshots
+WHERE portfolio = ? AND ts >= date('now', '-' || ? || ' days')
+GROUP BY substr(ts, 1, 10)
+ORDER BY date
+```
+
+Same semantics as the correlated subquery (last snapshot per day per
+portfolio), but **O(N) with the existing (portfolio, ts) index**.
+Benchmark on live DB: 5 portfolios × 60 days = **0.31s** (vs hung).
+Dashboard ``/api/data`` returns in **0.95s** with 914 KB payload.
+
+**Verification:** dashboard restart + ``curl localhost:8050/api/data``
+returns HTTP 200 with full equity_history per portfolio. CARVER
+2026-04-28 = \$11,047.31 (last-snapshot-of-day, matching reality).
+
+**Tests:** existing 7 tests in ``test_trading_db_snapshots_repo.py``
+pass unchanged — semantics are identical, only execution plan changed.
+
 ## v3.137.8 — Dashboard equity curve: hybrid trades-walk + snapshots, anchored at initial_capital, IB-aware — 2026-05-08
 
 PR #68 (v3.137.7) switched the equity curve from trades-walk to canonical
