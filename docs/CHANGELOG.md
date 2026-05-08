@@ -5,6 +5,67 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.10 — Equity curve: IB trades preserved on DB load + divergence guard for corrupted history — 2026-05-08
+
+PR #69 (v3.137.8) added equity-history hybrid (trades-walk + snapshots).
+Two artefacts surfaced on operator review of the next dashboard refresh:
+
+1. **IB curve still flat.** ``ib_trades`` derived from
+   ``trades_history`` was empty (0 entries) because
+   ``state_manager._load_state_from_db`` constructs ``Trade`` objects
+   without copying ``ib_execution`` from the ``TradeRow`` DTO.  Every
+   paper trade lost its IB metadata after the V4-DB-Phase 3a-1 caller
+   migration → IB trades filter
+   (``t.get('ib_execution') and status != 'FAILED'``) excluded
+   everything → IB equity_history empty → JS fell back to its old
+   walk → flat \$10K.
+
+2. **CARVER drops below \$10K pre-cutover then jumps \$2K at cutover.**
+   The walk uses the surviving ``trades_history`` (103 trades, NET
+   -\$1,442) but the v3.137.7 incident wiped 38 partial-profit rows
+   (~+\$2,400 of cash flow). Walk reaches \$9,047 at cutover-day; the
+   snapshot then takes over at the canonical \$11,047 — visible as
+   a fictitious dip-and-jump.
+
+**Fix #1 — Preserve IB execution metadata across DB-backed load:**
+
+``state_manager.py:222-241`` now passes
+``ib_execution=tr.ib_execution`` when constructing ``Trade`` objects
+from ``TradeRow``. The dashboard then sees populated IB-side fills,
+and the IB-trades filter passes. Verified: 90 IB trades, 16 days of
+equity history (vs 0/0 before).
+
+**Fix #2 — Divergence guard in ``_build_equity_history_hybrid``:**
+
+New ``divergence_tolerance`` parameter (default \$500). If the
+trades-walk reaches the first-snapshot date with a value differing
+from the snapshot by more than tolerance, ``trades_history`` is
+treated as corrupted and walk-only dates are dropped — the chart
+renders only the canonical snapshot range, with the anchor at
+``initial_capital`` on the day before the first snapshot. CARVER
+divergence (~\$2K) triggers the guard; HYBRID/SMART/MAX
+(within-tolerance walks reflecting genuine pre-cutover trading) keep
+their walks visible.
+
+**Tests (3 new):**
+
+- ``test_hybrid_divergence_guard_drops_walk_when_corrupted`` —
+  walk + snapshot diff > tolerance → walk dates dropped, snapshot
+  range + anchor remains.
+- ``test_hybrid_divergence_within_tolerance_keeps_walk`` —
+  small diff → walk preserved.
+- ``test_hybrid_divergence_tolerance_inf_disables_guard`` —
+  ``divergence_tolerance=inf`` restores PR #69 behaviour for
+  callers that need it.
+
+13 tests in ``test_dashboard_equity_history.py``, all green.
+
+**Caveat unchanged:** the v3.137.7 partial-row loss is still not
+recovered. The fix here doesn't restore those 38 trades, just stops
+the dashboard from rendering an incoherent chart for CARVER.  Future
+PR can do JSON forensic recovery if pre-cutover P&L attribution is
+ever needed.
+
 ## v3.137.9 — Snapshots daily_equity_history: O(N²) → O(N) (PR #69 hotfix) — 2026-05-08
 
 PR #68 (v3.137.7) introduced ``SnapshotsRepo.daily_equity_history`` with

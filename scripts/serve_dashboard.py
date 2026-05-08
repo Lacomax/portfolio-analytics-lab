@@ -425,6 +425,7 @@ def _build_equity_history_hybrid(
     snapshots: list[tuple[str, float]],
     initial_capital: float,
     fees_extractor: "Any | None" = None,
+    divergence_tolerance: float = 500.0,
 ) -> list[dict[str, float]]:
     """Build daily equity time-series: trades-walk anchored at
     ``initial_capital``, with snapshot values overriding any date that
@@ -434,12 +435,57 @@ def _build_equity_history_hybrid(
     Returns a list of ``{"date": str, "equity": float}`` dicts in
     ascending order, with a synthetic anchor point at "first known date
     minus 1 day" carrying ``initial_capital``. Empty input → empty list.
+
+    Divergence guard
+    ----------------
+    If the trades-walk reaches the first-snapshot date with a value that
+    differs from the snapshot by more than ``divergence_tolerance``
+    dollars, the trades_history is treated as corrupted (e.g. v3.137.7
+    JSON-shadow incident lost 38 CARVER partials). Walk-only dates are
+    dropped from the output — only the canonical snapshot range is
+    rendered. This prevents the chart from showing a fictitious dip
+    followed by a sudden jump at cutover. Set
+    ``divergence_tolerance=float('inf')`` to disable.
     """
     pnl_by_date = _trade_pnl_by_date(trades, fees_extractor=fees_extractor)
     snap_map = dict(snapshots)
-    all_dates = sorted(set(pnl_by_date.keys()) | set(snap_map.keys()))
+    snap_dates = set(snap_map.keys())
+    all_dates = sorted(set(pnl_by_date.keys()) | snap_dates)
     if not all_dates:
         return []
+
+    # Divergence check: walk pre-snapshot, compare to first snapshot value.
+    walk_only_dates_drop = False
+    if snap_dates:
+        first_snap_date = min(snap_dates)
+        first_snap_eq = snap_map[first_snap_date]
+        walk_eq = initial_capital
+        for d in all_dates:
+            if d >= first_snap_date:
+                break
+            walk_eq += pnl_by_date.get(d, 0.0)
+        # Apply pnl that lands ON the snapshot date too (the walk's would-be
+        # value at snapshot date should match the snapshot)
+        walk_eq_at_snap = walk_eq + pnl_by_date.get(first_snap_date, 0.0)
+        if abs(walk_eq_at_snap - first_snap_eq) > divergence_tolerance:
+            walk_only_dates_drop = True
+
+    if walk_only_dates_drop:
+        # Render snapshot-only range. Anchor at initial_capital on the
+        # day before the first snapshot so the chart still visually
+        # starts at $10K (instead of mid-equity).
+        from datetime import date as _date
+        from datetime import timedelta as _td
+
+        first_snap_date = min(snap_dates)
+        try:
+            anchor = (_date.fromisoformat(first_snap_date) - _td(days=1)).isoformat()
+        except ValueError:
+            anchor = first_snap_date
+        out: list[dict[str, float]] = [{"date": anchor, "equity": round(initial_capital, 2)}]
+        for d in sorted(snap_dates):
+            out.append({"date": d, "equity": round(snap_map[d], 2)})
+        return out
 
     from datetime import date as _date
     from datetime import timedelta as _td
@@ -448,7 +494,7 @@ def _build_equity_history_hybrid(
         anchor = (_date.fromisoformat(all_dates[0]) - _td(days=1)).isoformat()
     except ValueError:
         anchor = all_dates[0]
-    out: list[dict[str, float]] = [{"date": anchor, "equity": round(initial_capital, 2)}]
+    out = [{"date": anchor, "equity": round(initial_capital, 2)}]
     eq = initial_capital
     for d in all_dates:
         if d in snap_map:

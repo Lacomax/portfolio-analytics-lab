@@ -237,6 +237,14 @@ class StateManager:
                                 signal_score=tr.signal_score or 0.0,
                                 signal_quality=tr.signal_quality or "",
                                 multiplier=tr.multiplier,
+                                # Preserve IB execution metadata so the dashboard
+                                # can filter for IB-side fills (CARVER + others
+                                # configured with ``executor: both``). Without
+                                # this, ``ib_trades`` derived from
+                                # ``trades_history`` is always empty after a
+                                # post-cutover restart and the IB equity curve
+                                # renders flat at $10K (incident 2026-05-08).
+                                ib_execution=tr.ib_execution,
                             )
                         )
                     except (ValueError, TypeError) as e:
