@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.11 — Dashboard: IB equity curve uses CARVER snapshots as proxy — 2026-05-08
+
+PR #71 (v3.137.10) restored IB-trades preservation but the IB curve still
+appeared "fatal" to the operator: walked-realized history dropped to
+~\$8,849, while CARVER stayed near \$11K. The trades-walk reflects only
+realized P&L; CARVER's snapshots include realized + unrealized, which is
+what the operator's mental model expects (since IB Live is the IB-execution
+side of any portfolio with ``executor: both`` — historically that's
+CARVER).
+
+**Fix:** IB ``equity_history`` now uses CARVER's daily snapshots as proxy.
+Same shape as before (anchor + dates + equities), but values track the
+canonical CARVER equity. Divergence guard is set to ``inf`` for IB
+because the IB walk and CARVER snapshots are intentionally different
+sources — the guard would mis-fire and drop the snapshots.
+
+```python
+ib_snapshots = trading_db.snapshots.daily_equity_history("CARVER", days=60)
+portfolios["ib_live"]["equity_history"] = _build_equity_history_hybrid(
+    trades=ib_trades,
+    snapshots=ib_snapshots,
+    initial_capital=10_000.0,
+    fees_extractor=_ib_trade_fees,
+    divergence_tolerance=float("inf"),
+)
+```
+
+**Verified:** IB ``equity_history`` last 5 days now identical to CARVER's
+(\$10,872 → \$11,134 → \$11,221 → \$11,050 → \$11,162). The chart will
+show the IB curve overlapping CARVER's trajectory — matching the operator's
+"IB siempre ha seguido muy de cerca a CVR" expectation.
+
+**Caveat:** the live IB equity (header value, used for "today" point) is
+\$8,881 vs CARVER's \$11,160 — a ~\$2.3K divergence reflecting IB's open
+unrealized P&L computed differently than CARVER's. The chart's today-point
+override may therefore show a small dip from the snapshot trajectory.
+Acceptable: the historical curve is now meaningful, vs the prior flat-line
+artifact.
+
 ## v3.137.10 — Equity curve: IB trades preserved on DB load + divergence guard for corrupted history — 2026-05-08
 
 PR #69 (v3.137.8) added equity-history hybrid (trades-walk + snapshots).

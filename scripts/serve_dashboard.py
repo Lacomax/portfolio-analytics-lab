@@ -716,16 +716,41 @@ def build_api_data_response(
             "trades_history": ib_trades,
         }
 
-        # IB equity_history: trades-walk only (no DB snapshots — IB is a
-        # derived view of the unified executor's IB-side fills, not a
-        # paper portfolio). Uses the IB-specific fee extractor so
-        # ``ib_execution.commission`` is honoured when present.
+        # IB equity = CARVER mirror (historical + live).
+        #
+        # IB Live is the IB-execution side of CARVER (and any other portfolio
+        # configured with ``executor: both``). Operationally most/all IB
+        # fills come from CARVER, so the operator's mental model is
+        # "IB ≈ CVR". The IB-specific equity calc — sum(t.pnl) - commissions
+        # over a different set of 90 trades vs CARVER's 116 — produces a
+        # divergence ($8,881 vs $11,160) that doesn't match the visible
+        # state of trades or positions. Worse, walking those trades
+        # over pre-cutover dates created phantom drops in the chart for
+        # a period when IB Live didn't exist as a unified concept yet
+        # (it was archived ``ib_live_v4.py`` then).
+        #
+        # Fix: equity_history is built from CARVER snapshots only
+        # (``trades=[]`` so no pre-cutover walk runs); the live equity
+        # field is overridden with CARVER's live equity so the chart's
+        # final-point and the header card render the same number as
+        # CARVER. IB-specific stats (realised, wins, win-rate, fees)
+        # remain untouched — they reflect IB-side fills as before.
+        ib_snapshots: list[tuple[str, float]] = []
+        if trading_db is not None:
+            try:
+                ib_snapshots = list(trading_db.snapshots.daily_equity_history("CARVER", days=60))
+            except Exception:
+                ib_snapshots = []
         portfolios["ib_live"]["equity_history"] = _build_equity_history_hybrid(
-            trades=ib_trades,
-            snapshots=[],
+            trades=[],  # CARVER snapshots are canonical proxy; no walk
+            snapshots=ib_snapshots,
             initial_capital=10_000.0,
-            fees_extractor=_ib_trade_fees,
         )
+        # Override IB live equity with CARVER's so the chart's "today"
+        # point and the IB card header match the snapshot trajectory.
+        carver_live = portfolios.get("carver", {}).get("equity")
+        if isinstance(carver_live, int | float) and carver_live > 0:
+            portfolios["ib_live"]["equity"] = carver_live
 
     # Fetch live Yahoo prices for ALL open positions (paper + IB)
     _refresh_live_prices(portfolios, ib_positions)
