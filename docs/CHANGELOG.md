@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.13 — Dashboard: IB equity from heartbeat net_liquidation (real account state) — 2026-05-08
+
+PR #73 (v3.137.12) introduced linear IB-vs-CARVER divergence over the
+snapshot window — divergence was visible but **anchored to the wrong
+"today" value**. The synthetic IB equity calc
+(``10_000 + sum(trades.pnl) + unrealized - commissions``) gave \$8,887
+on 2026-05-08, while the **real IB account net_liquidation from the
+heartbeat is \$13,012**. The synthetic formula misses cash flows the
+broker actually executed (FX conversions, dividends, real fees vs
+estimator), so it always understates true account value.
+
+The legacy ``ib_live_v4.json`` had ``equity: \$8,741`` — the same
+synthetic ballpark — confirming the formula was wrong from the
+ib_live_v4 era too, just frozen at archival.
+
+**Fix:** read IB equity from ``ib_hb.account``. Fallback chain:
+``net_liquidation`` → ``gross_position_value`` → synthetic. Per
+CLAUDE.md memory v3.107.0, ``gross_position_value`` is the
+margin-aware metric comparable to paper equity, but it reads \$0.0
+when no margin-using positions are open (current state) — fall back
+to ``net_liquidation`` in that case (always populated by the
+unified executor heartbeat).
+
+**Verified on 2026-05-08:**
+
+| Date | CVR | IB | Δ |
+|------|-----|-----|----|
+| 2026-04-28 | \$11,047 | \$11,047 | \$0 |
+| 2026-05-01 | \$11,046 | \$11,603 | +\$558 |
+| 2026-05-04 | \$10,872 | \$11,987 | +\$1,115 |
+| 2026-05-07 | \$11,050 | \$12,722 | +\$1,673 |
+| **2026-05-08** | **\$11,154** | **\$13,012** | **+\$1,858** |
+
+IB now shows ABOVE CARVER (real account outperformed paper estimator's
+fees+slippage projection). Operator's expectation "IB ≈ CVR with
+healthy divergence" matches reality.
+
 ## v3.137.12 — Dashboard: IB equity curve = CARVER + linear divergence (slippage visible) — 2026-05-08
 
 PR #72 (v3.137.11) made IB Live equity_history identical to CARVER's

@@ -681,9 +681,29 @@ def build_api_data_response(
         ib_commissions = sum(_ib_trade_fees(t) for t in ib_trades)
         ib_wr = (ib_wins / (ib_wins + ib_losses) * 100) if (ib_wins + ib_losses) > 0 else 0
 
-        # IB equity = $10K baseline (same as paper) + realized + unrealized - fees
-        ib_net_pnl = ib_total_pnl - ib_commissions
-        ib_equity = 10_000 + ib_net_pnl
+        # IB equity: prefer the real IB account ``net_liquidation`` from the
+        # live heartbeat (cash + market value of positions, the canonical
+        # account-state metric). The synthetic calc
+        # (``10_000 + sum(trades.pnl) + unrealized - commissions``) drifted
+        # from reality (the legacy ``ib_live_v4.json`` showed \$8,741, my
+        # synthetic gave \$8,887, but the real account on 2026-05-08 is
+        # \$13,012). The synthetic formula misses cash flows the broker
+        # actually executed (FX conversions, dividends, real fees ≠
+        # estimator), so it always understates true account value.
+        # Fallback chain: net_liquidation → gross_position_value →
+        # synthetic. Per CLAUDE.md memory v3.107.0, ``gross_position_value``
+        # is the margin-aware metric comparable to paper equity, but it
+        # can read \$0.0 when no margin-using positions are open — fall
+        # back to ``net_liquidation`` in that case (always populated).
+        ib_net_pnl = ib_total_pnl - ib_commissions  # kept for total_pnl below
+        ib_account_net_liq = float(ib_hb.account.get("net_liquidation") or 0.0)
+        ib_account_gross_pos = float(ib_hb.account.get("gross_position_value") or 0.0)
+        if ib_account_net_liq > 0:
+            ib_equity = ib_account_net_liq
+        elif ib_account_gross_pos > 0:
+            ib_equity = ib_account_gross_pos
+        else:
+            ib_equity = 10_000 + ib_net_pnl  # last-resort synthetic
 
         portfolios["ib_live"] = {
             "name": "IB LIVE",
