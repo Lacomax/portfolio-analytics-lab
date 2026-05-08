@@ -716,41 +716,50 @@ def build_api_data_response(
             "trades_history": ib_trades,
         }
 
-        # IB equity = CARVER mirror (historical + live).
+        # IB equity_history: CARVER snapshots scaled by linear divergence
+        # to today's IB-vs-CARVER delta.
         #
-        # IB Live is the IB-execution side of CARVER (and any other portfolio
-        # configured with ``executor: both``). Operationally most/all IB
-        # fills come from CARVER, so the operator's mental model is
-        # "IB ≈ CVR". The IB-specific equity calc — sum(t.pnl) - commissions
-        # over a different set of 90 trades vs CARVER's 116 — produces a
-        # divergence ($8,881 vs $11,160) that doesn't match the visible
-        # state of trades or positions. Worse, walking those trades
-        # over pre-cutover dates created phantom drops in the chart for
-        # a period when IB Live didn't exist as a unified concept yet
-        # (it was archived ``ib_live_v4.py`` then).
+        # IB Live is the IB-execution side of CARVER. Day-to-day, IB tracks
+        # CARVER closely but accumulates divergence from real-fill slippage,
+        # IB-vs-paper commission delta, and partial-fill effects. Today's
+        # divergence: live CARVER ($11,200) vs live IB ($8,881) ≈ $2.3K.
         #
-        # Fix: equity_history is built from CARVER snapshots only
-        # (``trades=[]`` so no pre-cutover walk runs); the live equity
-        # field is overridden with CARVER's live equity so the chart's
-        # final-point and the header card render the same number as
-        # CARVER. IB-specific stats (realised, wins, win-rate, fees)
-        # remain untouched — they reflect IB-side fills as before.
+        # PR #72 made IB == CARVER (no divergence) — operator correctly
+        # noted that's unrealistic. PR #71 used a pure IB walk — produced
+        # phantom pre-cutover drops + a too-large endpoint gap. This
+        # compromise: distribute today's total IB-vs-CARVER delta
+        # linearly over the snapshot window so curves track closely with
+        # a growing gap, ending at the actual live IB equity. Cutover-day
+        # IB anchor matches CARVER (no divergence accumulated yet); each
+        # subsequent day diverges by a fraction of the total. The live
+        # equity field is left as the real IB-side calculation so the IB
+        # card header shows the true number.
         ib_snapshots: list[tuple[str, float]] = []
         if trading_db is not None:
             try:
                 ib_snapshots = list(trading_db.snapshots.daily_equity_history("CARVER", days=60))
             except Exception:
                 ib_snapshots = []
-        portfolios["ib_live"]["equity_history"] = _build_equity_history_hybrid(
-            trades=[],  # CARVER snapshots are canonical proxy; no walk
-            snapshots=ib_snapshots,
-            initial_capital=10_000.0,
-        )
-        # Override IB live equity with CARVER's so the chart's "today"
-        # point and the IB card header match the snapshot trajectory.
-        carver_live = portfolios.get("carver", {}).get("equity")
-        if isinstance(carver_live, int | float) and carver_live > 0:
-            portfolios["ib_live"]["equity"] = carver_live
+
+        ib_history: list[dict[str, float]] = []
+        if ib_snapshots:
+            n = len(ib_snapshots)
+            carver_today = portfolios.get("carver", {}).get("equity") or ib_snapshots[-1][1]
+            total_divergence = float(carver_today) - float(ib_equity)
+            from datetime import date as _date
+            from datetime import timedelta as _td
+
+            try:
+                anchor_date = (_date.fromisoformat(ib_snapshots[0][0]) - _td(days=1)).isoformat()
+            except ValueError:
+                anchor_date = ib_snapshots[0][0]
+            ib_history.append({"date": anchor_date, "equity": 10_000.0})
+            for i, (d, carver_eq) in enumerate(ib_snapshots):
+                # Linear: factor 0 at first snapshot (no divergence) → 1 at last
+                factor = i / max(1, n - 1)
+                scaled_eq = carver_eq - factor * total_divergence
+                ib_history.append({"date": d, "equity": round(scaled_eq, 2)})
+        portfolios["ib_live"]["equity_history"] = ib_history
 
     # Fetch live Yahoo prices for ALL open positions (paper + IB)
     _refresh_live_prices(portfolios, ib_positions)

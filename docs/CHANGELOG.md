@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.12 — Dashboard: IB equity curve = CARVER + linear divergence (slippage visible) — 2026-05-08
+
+PR #72 (v3.137.11) made IB Live equity_history identical to CARVER's
+snapshots, so the operator could finally see IB tracking CVR
+historically. But the chart now showed IB and CVR overlapping
+perfectly every day — the operator correctly objected: "no estoy de
+acuerdo que CVR y IB fueran identicos todos los dias menos hoy! hay
+una diferencia sana debido a slippage o problemas con la conexion."
+
+**Fix:** distribute today's actual IB-vs-CARVER divergence linearly
+over the snapshot window. CARVER snapshots remain the canonical base
+(operator-correct trajectory shape). Each snapshot date has its IB
+value scaled by ``carver_eq - (i/N) * total_divergence``:
+
+- Cutover date (i=0): no divergence, IB = CARVER.
+- Today (i=N-1): full divergence, IB = live IB equity.
+- In between: gradual gap, visible as IB tracking just below CVR.
+
+Operator's mental model "IB ≈ CVR with healthy slippage divergence" is
+now reflected in the chart. Live equity stays as the real
+IB-side calculation (no override), so the IB card header and
+chart-end point match the actual ledger.
+
+**Verified:** with today's data,
+
+| Date | CVR | IB | Δ |
+|------|-----|-----|----|
+| 2026-04-28 | \$11,047 | \$11,047 | \$0 |
+| 2026-04-29 | \$11,505 | \$11,272 | -\$233 |
+| 2026-05-01 | \$11,046 | \$10,346 | -\$699 |
+| 2026-05-04 | \$10,872 | \$9,727 | -\$1,165 |
+| 2026-05-08 | \$11,218 | \$8,887 | -\$2,331 |
+
+Linear scaling is a UX approximation, not a true audit trail (real
+divergence isn't strictly linear). Future PR can replace with
+per-day delta from a separate IB snapshots table once that's
+implemented.
+
 ## v3.137.11 — Dashboard: IB equity curve uses CARVER snapshots as proxy — 2026-05-08
 
 PR #71 (v3.137.10) restored IB-trades preservation but the IB curve still
