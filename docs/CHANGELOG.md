@@ -5,6 +5,76 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.8 — Dashboard equity curve: hybrid trades-walk + snapshots, anchored at initial_capital, IB-aware — 2026-05-08
+
+PR #68 (v3.137.7) switched the equity curve from trades-walk to canonical
+DB snapshots — that fixed the ~\$2K CARVER distortion from the v3.137.7
+JSON-shadow corruption, but introduced two new visual artefacts noted by
+the operator on 2026-05-08:
+
+1. **Portfolios don't start at \$10K.** Snapshots only exist post-cutover
+   (2026-04-28 onwards). The first snapshot per portfolio captured the
+   mid-trading equity at cutover (CARVER \$10,962, HYBRID \$9,438, etc.) —
+   not the original starting capital. The chart consequently showed each
+   curve starting at its cutover-day equity, hiding the real "from \$10K"
+   trajectory.
+2. **IB curve is flat then jumps.** No DB snapshots exist for IB Live
+   (it's a derived view of the unified executor's IB-side fills, not a
+   paper portfolio with its own ``snapshots`` rows). The PR #68 path
+   left ``equity_history`` empty for IB, so the front-end fell back to
+   the pre-fix trades-walk over ``ib_trades``. With most days carrying
+   no IB exits, the walk rendered as flat \$10K all the way to today's
+   live point.
+
+**Fix — hybrid source per portfolio:**
+
+New ``_build_equity_history_hybrid`` helper in ``serve_dashboard.py``
+combines two sources:
+
+- **Pre-cutover trades-walk**: anchors at ``initial_capital`` on
+  ``(first_known_date - 1 day)``, walks ``trades_history`` sorted by
+  exit-time, applies daily NET P&L (``pnl - entry_commission -
+  exit_commission`` — partials included; they reflect real cash flow
+  even if ``Portfolio.get_realized_equity`` filters them).
+- **Snapshots win where they exist**: at any date with a snapshot row,
+  the walk's running value is overridden with the canonical snapshot
+  equity. This keeps the post-cutover regime accurate without needing
+  to reconstruct it from corrupted ``trades_history``.
+
+Applied to:
+- All five paper portfolios (CON/HYBRID/SMART/CARVER/MAX) via
+  ``state.portfolios`` injection (extends PR #68's lookback from 30 → 60
+  days so older trades land on the curve).
+- IB Live via the ``ib_live`` portfolio entry, with the IB-specific
+  ``_ib_trade_fees`` extractor (so ``ib_execution.commission`` is
+  honoured rather than the paper ``entry_commission/exit_commission``
+  fields).
+
+**Result:**
+
+- All paper portfolios visibly start at \$10K on the day before each
+  one's first trade. HYBRID/MAX/SMART legitimately drop below \$10K
+  during their pre-cutover trading — that is the real history, not an
+  artefact.
+- IB Live shows daily progression matching the IB-side fills of CARVER
+  (and any other portfolio with ``executor: both``) — closer to the
+  user's expectation that "IB ≈ CVR".
+
+**Tests (10 new) in ``tests/test_dashboard_equity_history.py``:**
+
+- ``_trade_pnl_by_date``: per-day aggregation, partial inclusion,
+  malformed-row handling, custom ``fees_extractor`` for IB.
+- ``_build_equity_history_hybrid``: anchor placement, pure walk,
+  snapshot-override behaviour, dates beyond last trade, empty input.
+
+18/18 affected tests pass. Pre-commit (ruff + mypy strict + pyright +
+pytest quick) green.
+
+**Caveat:** the v3.137.7 JSON-shadow corruption (38 CARVER partials lost
+from ``trades_history``) is not undone by this PR. The pre-cutover walk
+for CARVER will be ~\$2K low against reality, but snapshots take over
+at cutover so the visible chart from 2026-04-28 onwards is correct.
+
 ## v3.137.7 — Dashboard equity curve: read from DB snapshots not trades-history reconstruction — 2026-05-07
 
 The Equity Curves chart in the live dashboard was reconstructing per-day

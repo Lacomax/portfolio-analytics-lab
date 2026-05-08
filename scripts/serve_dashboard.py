@@ -383,6 +383,82 @@ def _count_consecutive_losses(trades: list[dict[str, Any]]) -> int:
     return count
 
 
+# ── Equity history (hybrid: trades-walk pre-cutover + snapshots post) ────
+
+
+def _trade_pnl_by_date(
+    trades: list[dict[str, Any]],
+    *,
+    fees_extractor: "Any | None" = None,
+) -> dict[str, float]:
+    """Aggregate per-trade NET P&L (gross - fees) by exit-date (yyyy-mm-dd).
+
+    Includes partials (positive cash flow at the partial-exit moment is
+    real and must show on the equity curve). Filtering them gives the
+    drawdown-CB metric, not the equity curve.
+
+    ``fees_extractor`` lets callers customise the commission lookup
+    (IB-side trades use ``ib_execution.commission`` rather than
+    ``entry_commission`` + ``exit_commission``).
+    """
+
+    def _default_fees(t: dict[str, Any]) -> float:
+        return _n(t.get("entry_commission"), 0) + _n(t.get("exit_commission"), 0)
+
+    extract = fees_extractor or _default_fees
+    by_date: dict[str, float] = {}
+    for t in trades:
+        if not isinstance(t, dict):
+            continue
+        ts = t.get("exit_time") or ""
+        if not isinstance(ts, str) or len(ts) < 10:
+            continue
+        d = ts[:10]
+        pnl_net = _n(t.get("pnl"), 0) - extract(t)
+        by_date[d] = by_date.get(d, 0.0) + pnl_net
+    return by_date
+
+
+def _build_equity_history_hybrid(
+    *,
+    trades: list[dict[str, Any]],
+    snapshots: list[tuple[str, float]],
+    initial_capital: float,
+    fees_extractor: "Any | None" = None,
+) -> list[dict[str, float]]:
+    """Build daily equity time-series: trades-walk anchored at
+    ``initial_capital``, with snapshot values overriding any date that
+    has one (snapshots are canonical post-cutover; the walk is the
+    reconstruction for pre-cutover history).
+
+    Returns a list of ``{"date": str, "equity": float}`` dicts in
+    ascending order, with a synthetic anchor point at "first known date
+    minus 1 day" carrying ``initial_capital``. Empty input → empty list.
+    """
+    pnl_by_date = _trade_pnl_by_date(trades, fees_extractor=fees_extractor)
+    snap_map = dict(snapshots)
+    all_dates = sorted(set(pnl_by_date.keys()) | set(snap_map.keys()))
+    if not all_dates:
+        return []
+
+    from datetime import date as _date
+    from datetime import timedelta as _td
+
+    try:
+        anchor = (_date.fromisoformat(all_dates[0]) - _td(days=1)).isoformat()
+    except ValueError:
+        anchor = all_dates[0]
+    out: list[dict[str, float]] = [{"date": anchor, "equity": round(initial_capital, 2)}]
+    eq = initial_capital
+    for d in all_dates:
+        if d in snap_map:
+            eq = snap_map[d]  # snapshot wins — canonical immutable value
+        else:
+            eq += pnl_by_date.get(d, 0.0)  # walk applies that day's NET P&L
+        out.append({"date": d, "equity": round(eq, 2)})
+    return out
+
+
 # ── Collect all data ─────────────────────────────────────────────────────
 
 
@@ -418,21 +494,26 @@ def build_api_data_response(
             trading_db=trading_db,
         )
         state = load_legacy_state_via_sm(sm, initial_capital=10000.0)
-        # Inject canonical daily equity history per portfolio from snapshots.
-        # The dashboard's app.js previously reconstructed equity by walking
-        # ``trades_history`` — that approach diverges from reality whenever
-        # the trades list loses entries (e.g. partial-exit filtering when
-        # DB.trades is the source — v3.137.7 incident). Snapshots are
-        # immutable and store the actual equity the bot saw at each save,
-        # so they are the canonical source for the time series.
+        # Inject canonical daily equity history per portfolio.  Hybrid source:
+        # pre-cutover trades-walk (so the curve starts at ``initial_capital``
+        # rather than the cutover snapshot value, which is mid-trade
+        # equity) + post-cutover snapshots (canonical, immutable). At any
+        # date with a snapshot, the snapshot wins.  See v3.137.7 / v3.137.8
+        # for incident history.
         for pname_lower, pdata in state.get("portfolios", {}).items():
             if not isinstance(pdata, dict):
                 continue
             try:
-                history = trading_db.snapshots.daily_equity_history(pname_lower.upper(), days=30)
+                snapshots = list(
+                    trading_db.snapshots.daily_equity_history(pname_lower.upper(), days=60)
+                )
             except Exception:
-                history = []
-            pdata["equity_history"] = [{"date": d, "equity": eq} for d, eq in history]
+                snapshots = []
+            pdata["equity_history"] = _build_equity_history_hybrid(
+                trades=pdata.get("trades_history") or [],
+                snapshots=snapshots,
+                initial_capital=float(pdata.get("initial_capital") or 10000.0),
+            )
     else:
         path = state_path or STATE_FILE
         state = load_json(path)
@@ -588,6 +669,17 @@ def build_api_data_response(
             "position_details": ib_positions,
             "trades_history": ib_trades,
         }
+
+        # IB equity_history: trades-walk only (no DB snapshots — IB is a
+        # derived view of the unified executor's IB-side fills, not a
+        # paper portfolio). Uses the IB-specific fee extractor so
+        # ``ib_execution.commission`` is honoured when present.
+        portfolios["ib_live"]["equity_history"] = _build_equity_history_hybrid(
+            trades=ib_trades,
+            snapshots=[],
+            initial_capital=10_000.0,
+            fees_extractor=_ib_trade_fees,
+        )
 
     # Fetch live Yahoo prices for ALL open positions (paper + IB)
     _refresh_live_prices(portfolios, ib_positions)
