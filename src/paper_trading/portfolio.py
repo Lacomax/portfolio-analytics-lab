@@ -15,7 +15,6 @@ Created: 2026-02-07
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +29,7 @@ from src.core.types import PortfolioSnapshot, Position, Trade
 
 if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
+    from datetime import datetime
 
     from src.core.trading_config import TradingConfig
 
@@ -96,9 +96,12 @@ class Portfolio:
         self.cooling_until: datetime | None = None
         # Time-windowed loss tracking: only losses within window count
         self.loss_times: list[datetime] = []
-        # B4: Daily loss limit tracking
+        # B4: Daily loss limit tracking. Empty date is a sentinel that forces
+        # the first scan to reset day_start_equity to the real equity at that
+        # moment, avoiding a "10000 vs current" trap when state is loaded with
+        # a non-initial equity.
         self.day_start_equity: float = initial_capital
-        self.day_start_date: str = datetime.now(tz=UTC).strftime("%Y-%m-%d")
+        self.day_start_date: str = ""
         # Leveraged ETF set (from config or default)
         self._leveraged_etfs = leveraged_etfs
 

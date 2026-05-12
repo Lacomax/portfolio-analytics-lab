@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.14 — Fix: `day_start_equity` initial_capital trap halts below-par portfolios on phantom "daily loss" — 2026-05-11
+
+**Symptom**: On 2026-05-11 all five V4 portfolios stopped taking entries.
+Every scan since 11:46 UTC logged `SKIP … Daily loss limit
+(-10.4% <= -3.0%)` (and -15.3%, -8.6%, -9.3% for the others) — yet the
+day's *real* losses were only **-$41** (3 MET-FUT `TIME_EXIT` closes).
+CARVER, being above par ($11K), dodged this but was independently
+halted by `Portfolio heat 7.8% >= 6.0%`.
+
+**Root cause**: `Portfolio.__init__` seeds `day_start_equity =
+initial_capital` ($10K) and `day_start_date = today`. When state is
+loaded mid-day with a below-par equity ($8.4K–$9.1K after weeks of
+drawdown), the reset guard in `_check_daily_loss_limit`
+(`if portfolio.day_start_date != today:`) is already False, so
+`day_start_equity` stays at $10K. The "daily" P&L then evaluates to
+`(equity - 10000) / 10000` — the **cumulative drawdown since
+inception**, mislabeled and compared against the *daily* limit
+(-3% / -5%). `state_manager._load_state` defaults a missing
+`day_start_date` to `today` and a missing `day_start_equity` to
+`initial_capital`, baking in the same contradiction. (Same family as
+Bug #13 / #57 — a mis-seeded period reference imprisoning the risk
+logic.)
+
+**Fix**: `day_start_date` now defaults to `""` (empty sentinel) in
+both `Portfolio.__init__` and `state_manager._load_state`. `"" != today`
+by construction, so the first scan always runs the reset branch and
+seeds `day_start_equity = portfolio.get_equity()` (the real equity,
+positions included). Removed the now-unused `UTC` import in
+`portfolio.py`.
+
+**Live hot-patch (2026-05-11)**: stopped `paper_trader_v4`, set
+`day_start_date = "2026-05-10"` for all five portfolios in
+`data/paper_trading_v4.json`, restarted. First post-restart scan
+(19:46 UTC) reset correctly — CON `day_start_equity` $8,978 (+0.4%
+on the day), HYB $8,465, SMT $9,144, MAX $9,074. No more
+`Daily loss limit` skips; remaining halts (heat, cooling) are
+legitimate and transient. Backup at
+`data/paper_trading_v4.json.bak-20260511-182244`.
+
+**Files**: `src/paper_trading/portfolio.py`,
+`src/paper_trading/state_manager.py`. Tests: `test_entry_pipeline.py`,
+`test_state_manager.py`, `test_v4_parity.py`, `test_circuit_breaker.py`
+all green (existing tests set the field explicitly — default change is
+non-breaking). Bug prevention: #212.
+
 ## v3.137.13 — Dashboard: IB equity from heartbeat net_liquidation (real account state) — 2026-05-08
 
 PR #73 (v3.137.12) introduced linear IB-vs-CARVER divergence over the

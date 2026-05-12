@@ -450,9 +450,9 @@ class StateManager:
                 portfolio.day_start_equity = self.safe_float(
                     pdata.get("day_start_equity"), initial_capital
                 )
-                portfolio.day_start_date = pdata.get(
-                    "day_start_date", datetime.now(tz=UTC).strftime("%Y-%m-%d")
-                )
+                # Default to empty sentinel so a missing key always triggers a
+                # reset on the first scan (Portfolio.__init__ does the same).
+                portfolio.day_start_date = pdata.get("day_start_date", "")
 
                 # Load positions using core Position type
                 self._load_positions(portfolio, pdata.get("position_details", []))
