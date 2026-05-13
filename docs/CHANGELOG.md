@@ -5,6 +5,62 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.16 — Fix: Telegram `/status` IB equity now reads `net_liquidation` (was synthetic, ≈$2K low) — 2026-05-13
+
+PR #73 (v3.137.13) replaced the dashboard's synthetic IB equity formula
+(`10_000 + realized + unrealized − fees`) with the real
+``net_liquidation`` from the heartbeat ``account`` block, but the same
+formula in ``src/telegram/commands_basic.py:454`` was missed. As a
+result the ``/status`` command kept showing the synthetic value
+(~$10.7K) while the dashboard showed the real IBKR balance
+(~$12.8K) — a persistent ~$2K divergence between the two surfaces.
+
+The synthetic formula understates true account value because it
+ignores broker cash flows the bot's executor never books: FX
+conversion P&L on USD-denominated futures in a non-USD-base account,
+IBKR interest on idle cash, real commissions ≠ the estimator, and the
+historical balance the IBKR paper account carried from before the
+unified-executor cutover.
+
+**Fix:** mirror the dashboard's fallback chain in Telegram —
+``net_liquidation`` → ``gross_position_value`` → synthetic. Telegram
+now agrees with the dashboard on IB equity. Downstream values that
+divide by ``ib_equity`` (heat %, cash) follow the corrected base.
+
+**Files:** ``src/telegram/commands_basic.py`` (only ``/status`` IB
+column was affected).
+
+## v3.137.15 — Fix: Scanner drops signals whose geometry breaks at the live tick (v3.137.15) — 2026-05-13
+
+For two days the log was flooded with `[STORE_REJECT]` warnings
+(~500/day) for SHORT signals on CSL.AX, 6758.T, IBTM.L, PRX.AS,
+BAYN.DE, G.MI: ``short but stop_loss=121 / price=98 / target=117``.
+The geometry was geometrically impossible — a SHORT with target
+*above* the entry price — and the DB validator correctly refused to
+store them, but the scanner kept regenerating the same broken
+signals every cycle.
+
+**Root cause:** the scorer computes ``stop_loss/target`` relative to
+the bar close (``signal["entry_price"]``). The scanner then
+overwrites ``signal["price"]`` with the live tick so
+``entry_pipeline`` can record the actual fill price. When the live
+tick has drifted past the original setup — e.g. a 4h-bar SHORT at
+$120 where price collapsed to $98 by the next scan — the
+stop/target are no longer geometrically valid at the live tick.
+Entering would be a guaranteed-loss setup. The DB validator caught
+this and rejected, but the noise propagated every scan.
+
+**Fix:** in ``Scanner.scan_for_signals`` right after the live-tick
+overwrite, check that the scorer's stop/target geometry still holds
+at the new price. If a LONG has its stop above the price or target
+below, or a SHORT has its stop below or target above, drop the
+signal with a ``[STALE_GEOM]`` debug log. Nothing reaches the entry
+pipeline or the DB validator.
+
+**Files:** ``src/paper_trading/scanner.py``. Tests: existing scanner /
+entry_pipeline / state_manager suites stay green (the new path only
+triggers on the same condition the DB validator was catching).
+
 ## v3.137.14 — Fix: `day_start_equity` initial_capital trap halts below-par portfolios on phantom "daily loss" — 2026-05-11
 
 **Symptom**: On 2026-05-11 all five V4 portfolios stopped taking entries.

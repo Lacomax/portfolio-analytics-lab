@@ -451,7 +451,23 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
                 ib_losses += 1
 
         ib_total = ib_realized + ib_unrealized - ib_fees
-        ib_equity = 10_000 + ib_total
+        # IB equity: prefer the real IBKR account net_liquidation from the
+        # live heartbeat (the canonical account-state metric). Mirrors the
+        # dashboard fix from v3.137.13 (PR #73) — the synthetic
+        # 10_000 + ib_total formula misses broker cash flows (FX conversion,
+        # dividends, real fees ≠ estimator, interest on idle cash) and
+        # understates true account value (synthetic ≈ $10.7K vs real
+        # net_liq ≈ $12.8K). Fallback chain matches the dashboard:
+        # net_liquidation → gross_position_value → synthetic.
+        ib_account = ib_hb.get("account", {}) if ib_hb else {}
+        _ib_net_liq = float(ib_account.get("net_liquidation") or 0.0)
+        _ib_gross_pos = float(ib_account.get("gross_position_value") or 0.0)
+        if _ib_net_liq > 0:
+            ib_equity = _ib_net_liq
+        elif _ib_gross_pos > 0:
+            ib_equity = _ib_gross_pos
+        else:
+            ib_equity = 10_000 + ib_total  # last-resort synthetic
 
         # Calculate IB heat from paper positions with ib_execution (they have stop_loss)
         ib_heat_risk = 0.0
@@ -468,7 +484,6 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
 
         # IB cash: equity minus unrealized minus margin locked for open positions
         # Paper equivalent: cash = 10K + realized - fees - margin_of_open_positions
-        ib_account = ib_hb.get("account", {}) if ib_hb else {}
         ib_margin_locked = 0.0
         if ib_account.get("maintenance_margin"):
             # Use real margin from IB account (most accurate)
