@@ -64,6 +64,9 @@ Thumbs.db
 test_results.txt
 logs/
 logs_test/
+# Root-level API/state probe dumps (e.g. `curl ... > api_test.json`)
+/api_test.json
+/api_test*.json
 
 # Environment files (contienen credenciales)
 .env

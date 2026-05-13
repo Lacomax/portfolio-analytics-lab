@@ -210,6 +210,64 @@ class TestRelaunchIbc:
         # Sanity: Popen was called exactly once.
         assert mock_popen.call_count == 1
 
+    def test_uses_devnull_handles_to_protect_inner_for_loop(self):
+        """All three std handles MUST be DEVNULL and close_fds MUST be True.
+
+        Regression guard for incident 2026-05-09: inheriting parent
+        handles broke ``for /f`` parsing of ``java.exe -XshowSettings``
+        inside ``StartIBC.bat``, leaving ``%java_version%`` empty and
+        a downstream ``set`` statement raising a German batch syntax
+        error. The relaunched IBC died before TWS started.
+        """
+        import subprocess
+
+        from src.utils.ibc_hardkill import relaunch_ibc
+
+        with patch("subprocess.Popen") as mock_popen:
+            relaunch_ibc()
+        kwargs = mock_popen.call_args.kwargs
+        assert kwargs.get("stdin") is subprocess.DEVNULL
+        assert kwargs.get("stdout") is subprocess.DEVNULL
+        assert kwargs.get("stderr") is subprocess.DEVNULL
+        assert kwargs.get("close_fds") is True
+
+    def test_strips_no_default_cwd_search_env_var(self):
+        """``NoDefaultCurrentDirectoryInExePath`` MUST be removed from env.
+
+        Real root cause of the 2026-05-09 incident. With the var set,
+        cmd.exe inside StartIBC.bat does NOT search CWD for ``java.exe``
+        after ``pushd %JAVA_PATH%`` and the JVM-version capture returns
+        errorlevel 9009. The bat continues with ``%java_version%`` empty
+        and the next ``set`` statement breaks. Without this env strip,
+        the DEVNULL fix above is insufficient on its own.
+
+        The strip must be case-insensitive: ``os.environ.copy()`` on
+        Windows returns the variable under its uppercase name
+        (``NODEFAULTCURRENTDIRECTORYINEXEPATH``), even though
+        ``os.environ`` itself behaves case-insensitively.
+        """
+        from src.utils.ibc_hardkill import relaunch_ibc
+
+        # Inject under the uppercase form Windows actually stores —
+        # this is what tripped the first attempt at the fix.
+        with (
+            patch.dict(
+                "os.environ",
+                {"NODEFAULTCURRENTDIRECTORYINEXEPATH": "1"},
+                clear=False,
+            ),
+            patch("subprocess.Popen") as mock_popen,
+        ):
+            relaunch_ibc()
+        env_arg = mock_popen.call_args.kwargs.get("env")
+        assert env_arg is not None, "env= must be passed explicitly to Popen"
+        # Defensive: assert NEITHER casing leaks through.
+        for key in env_arg:
+            assert key.upper() != "NODEFAULTCURRENTDIRECTORYINEXEPATH", (
+                f"env must NOT contain {key!r} (any casing) — "
+                "see incident 2026-05-09 + module docstring"
+            )
+
 
 class TestHardKillAndRelaunch:
     """Tests for the orchestration helper ``hard_kill_and_relaunch``."""

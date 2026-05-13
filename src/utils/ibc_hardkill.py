@@ -33,6 +33,7 @@ See ``paper_trader_v4._maybe_hard_kill_ibc`` for the trigger logic.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 from pathlib import Path
 
@@ -43,6 +44,17 @@ logger = logging.getLogger(__name__)
 # Default StartTWS.bat path — matches IBC v3.23.0 install location.
 _DEFAULT_START_BAT = Path(r"C:\IBC\StartTWS.bat")
 _DEFAULT_KILL_TIMEOUT_S = 5.0
+
+# Windows env vars that MUST be stripped before spawning StartTWS.bat.
+# IBC v3.23.0's StartIBC.bat does ``pushd %JAVA_PATH% & java.exe ...``
+# which relies on cmd.exe searching the current directory for the
+# binary. ``NoDefaultCurrentDirectoryInExePath`` (set by some Windows
+# security profiles and inherited through Python's process) disables
+# that search, so ``java.exe`` returns 9009 and the bat dies before
+# capturing the JVM version. Incident 2026-05-09: hard-kill triggered
+# correctly but the relaunched IBC tripped this exact issue 4x in a
+# row, leaving the bot disconnected for ~36 min.
+_ENV_VARS_TO_STRIP_FOR_IBC = ("NoDefaultCurrentDirectoryInExePath",)
 
 # Process names we are allowed to kill. Anything else stays untouched.
 _KILLABLE_NAMES = frozenset({"tws.exe", "javaw.exe", "java.exe"})
@@ -115,6 +127,25 @@ def kill_ibc_processes(timeout: float = _DEFAULT_KILL_TIMEOUT_S) -> int:
     return killed
 
 
+def _build_ibc_spawn_env() -> dict[str, str]:
+    """Return a sanitised env for spawning ``StartTWS.bat``.
+
+    Strips ``NoDefaultCurrentDirectoryInExePath`` so cmd.exe searches
+    the current directory when StartIBC.bat runs ``pushd %JAVA_PATH% &
+    java.exe ...``. See module docstring + ``_ENV_VARS_TO_STRIP_FOR_IBC``
+    for the incident this guards against.
+
+    Windows note: ``os.environ.copy()`` returns a *plain* dict whose
+    keys are stored uppercase as Windows holds them, even though
+    ``os.environ`` itself behaves case-insensitively. A naive
+    ``env.pop("NoDefault…", None)`` therefore matches nothing — the
+    real key is ``NODEFAULTCURRENTDIRECTORYINEXEPATH``. We compare
+    case-insensitively to be safe.
+    """
+    targets_upper = {v.upper() for v in _ENV_VARS_TO_STRIP_FOR_IBC}
+    return {k: v for k, v in os.environ.items() if k.upper() not in targets_upper}
+
+
 def relaunch_ibc(start_bat: Path = _DEFAULT_START_BAT) -> bool:
     """Fire-and-forget launch of ``StartTWS.bat``. Returns True on spawn success.
 
@@ -122,11 +153,29 @@ def relaunch_ibc(start_bat: Path = _DEFAULT_START_BAT) -> bool:
     credential login, config dialog handling). We do NOT wait — the
     supervisor's next cycle will see IB reconnected and emit a
     "RECONNECTED" Telegram automatically.
+
+    Two safeguards must stay together:
+
+    - ``stdin/stdout/stderr=DEVNULL`` + ``close_fds=True`` so inherited
+      parent handles do not break the ``for /f`` pipe inside
+      ``StartIBC.bat``.
+    - ``env`` stripped of ``NoDefaultCurrentDirectoryInExePath`` so
+      ``pushd %JAVA_PATH% & java.exe -XshowSettings:properties`` finds
+      the local ``java.exe`` instead of returning 9009. This was the
+      actual root cause of the 2026-05-09 incident; relaxing the I/O
+      handles alone is not enough — both the env strip AND the DEVNULL
+      handles must be in place for IBC to start cleanly from a
+      non-interactive parent process.
     """
     try:
         subprocess.Popen(  # noqa: S603 — fixed launcher path, not user-controlled
             [str(start_bat), "/INLINE"],
             cwd=str(start_bat.parent),
+            env=_build_ibc_spawn_env(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
             creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
         )
         logger.info("[HARDKILL] Spawned %s", start_bat)
