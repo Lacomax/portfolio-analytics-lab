@@ -268,7 +268,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 210+ recurring bug patterns (latest: #211 connection-state notifications must use a state-tracker not `is_connected`; #210 Error 1102 must cancel Bug #66 cooldown; #209 paper-account `AutoRestartTime` token rejection; #208 calendar correctness must include exchange holidays — see CHANGELOG for full release map) |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 214+ recurring bug patterns (latest: #214 IBC hard-kill respawn needs env strip + DEVNULL stdio (paired); #213 scanner must drop stale-geometry signals at the live tick; #212 `day_start_equity` initial_capital trap halts below-par portfolios; #211 connection-state notifications must use a state-tracker not `is_connected` — see CHANGELOG for full release map) |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---

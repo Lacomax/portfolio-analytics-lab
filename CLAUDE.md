@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **210+ recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **214+ recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -276,10 +276,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-04-30**: v3.136.0 — Post-cutover stabilization (PRs #53-56). Orphan unification (Bug #205), per-portfolio `daily_loss_limit_overrides` (#206), real IB commissions on Trade (#207), `MARKET_HOLIDAYS_2026` for 12 markets (#208).
-**2026-05-02**: v3.137.0 — IBC supervisor recovery (PR #57). `src/utils/ibc_command.py::restart_ibc()` over CommandServer port 7462; main loop fires after ≥ 5 min disconnect outside the 06:55-07:20 UTC reset window. `AutoRestartTime=` blank on paper accounts (IbcAlpha/IBC #345 — Bug #209).
-**2026-05-03**: v3.137.1 — IB 1102 cooldown + notification fix (PR #58). `_on_error` clears Bug #66 cooldown on 1102 (#210); `_ib_last_notified_state` tracker prevents asymmetric DISCONNECTED/RECONNECTED Telegrams during 1100/1102 flap (#211).
-**Latest bug-prevention rules**: #211 (use state-tracker, not `is_connected`, for connection-state notifications). #210 (Error 1102 must cancel Bug #66 cooldown). #208 (model exchange holidays — hours + weekends insufficient).
+**2026-05-13**: v3.137.15 — Scanner drops stale-geometry signals (#213). `[STALE_GEOM]` debug + drop in `src/paper_trading/scanner.py:673-702` when the live tick has drifted past the scorer's bar-close stop/target, killing ~500/day `[STORE_REJECT]` log noise on CSL.AX/6758.T/IBTM.L/PRX.AS/BAYN.DE/G.MI shorts.
+**2026-05-13**: v3.137.16 — Telegram `/status` IB equity now reads `net_liquidation` (PR #73 mirror). `src/telegram/commands_basic.py` adopts the same fallback chain as the dashboard (`net_liquidation` → `gross_position_value` → synthetic), eliminating the ~$2K Telegram-vs-dashboard divergence.
+**2026-05-13**: v3.137.17 — IBC hard-kill respawn fix (#214). `src/utils/ibc_hardkill.py` strips `NoDefaultCurrentDirectoryInExePath` (case-insensitive — Windows env-var keys are uppercase in `os.environ.copy()`) **and** passes `DEVNULL` stdin/stdout/stderr + `close_fds=True` to `StartTWS.bat`. Both fixes coupled — root-causes the 2026-05-09 ~36-min outage (Java 9009 + broken `for /f` pipe).
+**Latest bug-prevention rules**: #214 (hard-kill respawn — env strip AND DEVNULL stdio must be paired). #213 (scanner must drop signals whose scorer geometry breaks at the live tick). #211 (state-tracker, not `is_connected`, for connection-state notifications). #210 (Error 1102 must cancel Bug #66 cooldown). #208 (model exchange holidays — hours + weekends insufficient).
 
 ---
 

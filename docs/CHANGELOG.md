@@ -5,6 +5,46 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.17 — Fix: IBC hard-kill respawn — strip `NoDefaultCurrentDirectoryInExePath` + DEVNULL stdio — 2026-05-13
+
+On 2026-05-09 the hard-kill ladder (PR #61) correctly terminated a wedged
+TWS/IBC instance after the soft `RESTART` over CommandServer (PR #57)
+timed out, but every relaunch via ``StartTWS.bat`` failed silently and
+the bot stayed disconnected for ~36 min. Two independent root causes had
+to combine to produce the outage; either alone would have been masked:
+
+1. **`NoDefaultCurrentDirectoryInExePath` env var inheritance.** IBC
+   v3.23.0's ``StartIBC.bat`` runs ``pushd %JAVA_PATH% & java.exe
+   -XshowSettings:properties`` and relies on cmd.exe searching the
+   current directory for the binary. Windows security profiles set
+   ``NoDefaultCurrentDirectoryInExePath=1`` in the parent Python
+   process, the bat inherits it via ``subprocess.Popen``,
+   ``java.exe`` returns 9009 ("not recognised"), and StartIBC exits
+   before TWS is even invoked.
+2. **Inherited stdio handles broke the `for /f` pipe.** ``StartIBC.bat``
+   captures JVM properties via ``for /f "delims=" %%P in
+   ('"java.exe -XshowSettings:properties"…') do …``. The
+   non-interactive parent's inherited stdin/stdout/stderr handles
+   killed the pipe before it produced output, so even with the env
+   issue fixed the launcher would still mis-parse and bail.
+
+**Fix:** new helper ``_build_ibc_spawn_env()`` in
+``src/utils/ibc_hardkill.py`` returns a sanitised env copy with
+``NoDefaultCurrentDirectoryInExePath`` removed. Comparison is
+case-insensitive — ``os.environ.copy()`` keys are stored
+**uppercase** on Windows (``NODEFAULTCURRENTDIRECTORYINEXEPATH``)
+even though ``os.environ`` reads case-insensitively, so a naive
+``env.pop("NoDefault…", None)`` would match nothing.
+``relaunch_ibc()`` now passes ``stdin/stdout/stderr=DEVNULL`` +
+``close_fds=True`` alongside ``env=_build_ibc_spawn_env()``. **Both
+fixes must be in place** — the module docstring explicitly calls
+out that relaxing the I/O handles alone is not enough.
+
+**Files:** ``src/utils/ibc_hardkill.py``,
+``tests/test_ibc_hardkill.py`` (2 regression tests: env strip is
+case-insensitive; spawn args carry DEVNULL handles + sanitised
+env), ``.gitignore``. Bug prevention: #214.
+
 ## v3.137.16 — Fix: Telegram `/status` IB equity now reads `net_liquidation` (was synthetic, ≈$2K low) — 2026-05-13
 
 PR #73 (v3.137.13) replaced the dashboard's synthetic IB equity formula

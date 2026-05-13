@@ -3,7 +3,6 @@
   "exclude": [
     "archive",
     "backtests",
-    "validation",
     "scripts"
   ],
   "pythonVersion": "3.12",
