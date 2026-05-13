@@ -673,6 +673,33 @@ class Scanner:
                         price = self.get_current_price(symbol)
                         if price:
                             signal["price"] = price
+                            # The scorer computed stop_loss/target relative to
+                            # the bar close (signal["entry_price"]). When the
+                            # live tick has drifted past the original setup —
+                            # a long below its own stop, or a short above its
+                            # own stop — the geometry breaks and entering at
+                            # the live tick would be a guaranteed-loss trade.
+                            # Drop the signal here so it never reaches the
+                            # entry pipeline or the DB validator (which would
+                            # log a STORE_REJECT every scan otherwise).
+                            stop_loss = float(signal["stop_loss"])
+                            target = float(signal["target"])
+                            geom_score = float(signal.get("score", 0))
+                            broken_long = geom_score > 0 and (stop_loss >= price or target <= price)
+                            broken_short = geom_score < 0 and (
+                                stop_loss <= price or target >= price
+                            )
+                            if broken_long or broken_short:
+                                side = "long" if geom_score > 0 else "short"
+                                self._logger.debug(
+                                    "[STALE_GEOM] %s %s but stop=%.2f / price=%.2f / target=%.2f — bar close drifted, dropping",
+                                    symbol,
+                                    side,
+                                    stop_loss,
+                                    price,
+                                    target,
+                                )
+                                continue
 
                         # Calculate shares (max_position_pct is stored as 20.0 = 20%)
                         # Futures/forex/CFDs use margin-based sizing in entry_pipeline,
