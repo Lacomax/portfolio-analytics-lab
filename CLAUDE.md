@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **214+ recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **215+ recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -276,10 +276,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-05-13**: v3.137.15 — Scanner drops stale-geometry signals (#213). `[STALE_GEOM]` debug + drop in `src/paper_trading/scanner.py:673-702` when the live tick has drifted past the scorer's bar-close stop/target, killing ~500/day `[STORE_REJECT]` log noise on CSL.AX/6758.T/IBTM.L/PRX.AS/BAYN.DE/G.MI shorts.
 **2026-05-13**: v3.137.16 — Telegram `/status` IB equity now reads `net_liquidation` (PR #73 mirror). `src/telegram/commands_basic.py` adopts the same fallback chain as the dashboard (`net_liquidation` → `gross_position_value` → synthetic), eliminating the ~$2K Telegram-vs-dashboard divergence.
 **2026-05-13**: v3.137.17 — IBC hard-kill respawn fix (#214). `src/utils/ibc_hardkill.py` strips `NoDefaultCurrentDirectoryInExePath` (case-insensitive — Windows env-var keys are uppercase in `os.environ.copy()`) **and** passes `DEVNULL` stdin/stdout/stderr + `close_fds=True` to `StartTWS.bat`. Both fixes coupled — root-causes the 2026-05-09 ~36-min outage (Java 9009 + broken `for /f` pipe).
-**Latest bug-prevention rules**: #214 (hard-kill respawn — env strip AND DEVNULL stdio must be paired). #213 (scanner must drop signals whose scorer geometry breaks at the live tick). #211 (state-tracker, not `is_connected`, for connection-state notifications). #210 (Error 1102 must cancel Bug #66 cooldown). #208 (model exchange holidays — hours + weekends insufficient).
+**2026-05-13**: v3.137.18 — Tech-debt cleanup. `pyproject.toml` version reconciled 3.139.0 → 3.137.18 (v3.137.x is canonical, v3.139.0 stays as historical CHANGELOG entry). `config.yaml` shrinks 22 lines (orphan `risk.cooling_*` legacy keys + silenced `max.sizing`/`max.tiered` blocks). Scanner drops unsizeable signals at source with `[UNSIZEABLE]` debug (#215 — kills ~700/day `Invalid shares/price for 6758.T` warnings).
+**Latest bug-prevention rules**: #215 (scanner must drop unsizeable signals at source, not push shares=0 to entry_pipeline). #214 (hard-kill respawn — env strip AND DEVNULL stdio must be paired). #213 (scanner must drop signals whose scorer geometry breaks at the live tick). #211 (state-tracker, not `is_connected`, for connection-state notifications). #210 (Error 1102 must cancel Bug #66 cooldown).
 
 ---
 

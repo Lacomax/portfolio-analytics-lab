@@ -736,6 +736,23 @@ class Scanner:
                             else:
                                 signal["shares"] = 0
 
+                            # Drop unsizeable signals at the scanner. shares=0
+                            # means either a single share / board lot exceeds
+                            # max_position, or signal_price is 0. Letting it
+                            # propagate triggers a per-symbol "Invalid
+                            # shares/price for X: shares=0" warning on every
+                            # scan in entry_pipeline (Bug #193 — TSE stocks
+                            # accounted for ~700 such warnings/day before
+                            # this guard).
+                            if signal["shares"] == 0:
+                                self._logger.debug(
+                                    "[UNSIZEABLE] %s: shares=0 (max_position=$%.0f, signal_price=%s), dropping",
+                                    symbol,
+                                    max_position,
+                                    f"${signal_price:.2f}" if signal_price > 0 else "0",
+                                )
+                                continue
+
                         signal["_df"] = df
                         signals.append(signal)
                     except Exception as e:

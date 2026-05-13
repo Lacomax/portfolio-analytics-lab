@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.137.18 — Cleanup: pyproject version reconciliation + orphan YAML keys + scanner drops unsizeable signals (Bug #215) — 2026-05-13
+
+Three concerns bundled as a tech-debt cleanup release. Net diff is
+negative LOC (config.yaml shrinks 22 lines).
+
+**1. `pyproject.toml` version bump (3.139.0 → 3.137.18).** The
+``main`` branch carried `version = "3.139.0"` from PR-A1 (V4-DB Phase
+3a-1, 2026-05-05), but the hotfix line v3.137.x kept accumulating
+fixes (v3.137.2 through v3.137.17) ahead of any v3.139.x patch. User
+elected to make v3.137.x canonical and treat v3.139.0 as a CHANGELOG
+historical entry between v3.137.2 and v3.137.1.
+
+**2. Orphan YAML keys deleted from `config.yaml` (22 lines).**
+- ``risk.cooling_consecutive_losses`` and ``risk.cooling_period_seconds``
+  — dead since ``CooldownConfig`` took over (``src/config/dataclasses.py``
+  ``RiskConfig`` docstring documents the removal). The loader read
+  nothing from these keys.
+- ``max.sizing.*`` (use_carver / atr_risk_pct / kelly_*) and
+  ``max.tiered.*`` — ``MaxConfig`` docstring marks them "currently
+  silenced (their values duplicate CarverConfig / ExitConfig
+  defaults)". Loader falls back to ``True`` and sensible defaults when
+  the blocks are absent, so deletion is behaviour-preserving. Config
+  tests (254) stay green; loader docstring breadcrumbs at
+  ``loader.py:843-844`` retained.
+
+**3. Scanner drops unsizeable signals (Bug #215).** Bug #193
+(v3.133.1) added ``lot_size`` to the registry and made
+``entry_pipeline`` round shares to the lot multiple, but the scanner
+itself still emitted signals with ``shares=0`` whenever a single
+board lot exceeded ``max_position`` (TSE @ 100-share lots is the
+common case — Sony 6758.T at ~$23 USD/share needs $2,300 for one
+lot, blowing through the $2,000 max-position cap on a $10K
+portfolio). The signal propagated to ``entry_pipeline``, which
+correctly skipped the entry but logged ``Invalid shares/price for
+6758.T: shares=0`` every scan — ~700 such warnings/day before this
+guard. Now the scanner emits ``[UNSIZEABLE]`` debug and drops at the
+source.
+
+**Files:** ``pyproject.toml``, ``config.yaml``,
+``src/paper_trading/scanner.py``. Bug prevention: #215.
+
 ## v3.137.17 — Fix: IBC hard-kill respawn — strip `NoDefaultCurrentDirectoryInExePath` + DEVNULL stdio — 2026-05-13
 
 On 2026-05-09 the hard-kill ladder (PR #61) correctly terminated a wedged

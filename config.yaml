@@ -381,9 +381,6 @@ risk:
   # Note: crypto.correlation_threshold (0.90) is in crypto section
   min_correlation_data_points: 20     # Minimum data points for correlation calculation
   min_correlation_combined: 10        # Minimum combined data length for correlation
-  # B2: Cooling period after consecutive losses (LEGACY - see cooldown section below)
-  cooling_consecutive_losses: 3       # Number of consecutive losses to trigger cooling
-  cooling_period_seconds: 7200        # 2 hours cooling period (legacy)
 
 # =============================================================================
 # SMART COOLDOWN SYSTEM (Enhanced B2)
@@ -1267,29 +1264,6 @@ max:
     crypto_pct: 1.5                   # Staged CPCV 2026-02-16: lowered from 2.0 (earlier partials)
     stock_pct: 2.0                    # Staged CPCV 2026-02-16: confirmed
     exit_fraction: 0.5                # Exit 50% of position at target
-
-  # Tiered trailing (per asset class)
-  tiered:
-    enabled: true
-    crypto:
-      tier1_profit_pct: 2.0           # Relaxed from 1.5 — let winners run longer
-      tier1_multiplier: 1.2
-      tier2_profit_pct: 4.0
-      tier2_multiplier: 0.85
-    stock:
-      tier1_profit_pct: 2.0           # Relaxed from 1.5 — let winners run longer
-      tier1_multiplier: 1.2
-      tier2_profit_pct: 4.0
-      tier2_multiplier: 0.85
-
-  # Position sizing (same as CARVER for consistency)
-  sizing:
-    use_carver: true                  # Use ATR-based sizing like CARVER
-    atr_risk_pct: 1.0                 # Risk 1% of equity per trade
-    kelly_enabled: true               # Use Kelly criterion
-    kelly_min_trades: 20
-    kelly_default: 0.02
-    kelly_max: 0.10
 
   # Time exits
   time_exits:
