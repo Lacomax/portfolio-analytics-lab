@@ -91,3 +91,62 @@ def test_api_data_is_json_serializable(
 
     # Must not raise; use default=str to mirror what the HTTP handler does
     json.dumps(data, default=str)
+
+
+def test_api_data_emits_closed_equity_history(
+    seeded_db_with_json: tuple[TradingDB, Path],
+) -> None:
+    """Each paper portfolio response includes a ``closed_equity_history``
+    series alongside ``equity_history``. The closed series uses
+    ``initial_capital + realized_pnl`` at snapshot dates, so total > closed
+    by the size of the snapshot's unrealized_pnl. Powers the dashboard
+    drill-down view (total vs closed equity overlay)."""
+    from datetime import UTC, datetime
+
+    from src.persistence.trading_db.dtos import SnapshotRow
+
+    db, state_file = seeded_db_with_json
+    # Inject a snapshot with realized=120, unrealized=180 → equity=10300, closed=10120
+    now_iso = datetime.now(UTC).isoformat()
+    db.snapshots.insert(
+        SnapshotRow(
+            id=None,
+            portfolio="HYBRID",
+            ts=now_iso,
+            equity=10300.0,
+            cash=5000.0,
+            realized_pnl=120.0,
+            unrealized_pnl=180.0,
+            fees_total=2.0,
+            open_positions=2,
+            heat_pct=1.0,
+            peak_equity=10300.0,
+            drawdown_pct=0.0,
+            vix=None,
+            consecutive_losses=0,
+            cooling_until=None,
+            total_trades=3,
+            wins=2,
+            losses=1,
+            total_commissions=4.0,
+        )
+    )
+
+    with (
+        patch("src.utils.ib_status.check_ib_heartbeat") as mock_hb,
+        patch("src.persistence.store.StateStore") as mock_store,
+    ):
+        mock_hb.return_value = MagicMock(positions=[], ib_connected=False, configured=False)
+        mock_store.return_value.read.return_value = None
+        from scripts.serve_dashboard import build_api_data_response
+
+        data = build_api_data_response(trading_db=db, state_path=state_file)
+
+    hyb = data["portfolios"]["hybrid"]
+    assert "equity_history" in hyb
+    assert "closed_equity_history" in hyb
+    eq_by_date = {h["date"]: h["equity"] for h in hyb["equity_history"]}
+    cl_by_date = {h["date"]: h["equity"] for h in hyb["closed_equity_history"]}
+    today = now_iso[:10]
+    assert eq_by_date[today] == 10300.0  # total marked-to-market
+    assert cl_by_date[today] == 10120.0  # initial(10000) + realized(120)

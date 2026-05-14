@@ -610,16 +610,21 @@ function renderPortfolioCards(data) {
 
 let _equityChart = null;
 let _eqFullData = null;
+let _eqSelectedPortfolio = "all";
+let _eqCurrentDays = "all";
+let _eqLatestData = null;
 
 function renderEquityCurve(data) {
   const container = document.getElementById("equity");
   if (!container) return;
+  _eqLatestData = data;
   const portfolios = data.portfolios || {};
 
   const today = new Date().toISOString().slice(0, 10);
   const allDates = new Set();
   const pfTrades = {};
   const pfInitials = {};
+  const pfClosedHistory = {};
 
   // Prefer DB-backed daily snapshot history when present (canonical, immutable
   // values the bot wrote at each save_state cycle). Falls back to trades-based
@@ -632,11 +637,13 @@ function renderEquityCurve(data) {
     if (!pd || typeof pd !== "object") continue;
     const trades = [...(pd.trades_history || [])].sort((a, b) => (a.exit_time || "").localeCompare(b.exit_time || ""));
     const history = Array.isArray(pd.equity_history) ? pd.equity_history : [];
+    const closedHistory = Array.isArray(pd.closed_equity_history) ? pd.closed_equity_history : [];
     const initial = pd.initial_capital || 10000;
     const eqNow = pd.equity || initial;
     if (!trades.length && !history.length && Math.abs(eqNow - initial) < 0.01 && pname !== "ib_live") continue;
     pfTrades[pname] = trades;
     pfHistory[pname] = history;
+    pfClosedHistory[pname] = closedHistory;
     pfInitials[pname] = initial;
     for (const h of history) {
       if (h && h.date) allDates.add(h.date);
@@ -658,13 +665,17 @@ function renderEquityCurve(data) {
 
   const sortedDates = [...allDates].sort();
   const datasets = [];
+  const closedSeriesByPf = {};   // pname -> [closed_eq_per_date]
+  const totalSeriesByPf = {};    // pname -> [total_eq_per_date]
 
   for (const [pname, trades] of Object.entries(pfTrades)) {
     const color = PORTFOLIO_COLORS[pname] || "#888";
     const short = PORTFOLIO_SHORT[pname] || pname.slice(0, 3).toUpperCase();
     const initial = pfInitials[pname] || 10000;
     const history = pfHistory[pname] || [];
+    const closedHistory = pfClosedHistory[pname] || [];
     const eqByDate = {};
+    const closedByDate = {};
 
     if (history.length) {
       // Canonical path: snapshot equity per day.
@@ -685,48 +696,104 @@ function renderEquityCurve(data) {
         if (d) eqByDate[d] = Math.round(eq * 100) / 100;
       }
     }
-    // Live equity as final point — always overrides today from snapshots
-    // so the visible curve ends at the current live value (not the last
-    // 5-min cycle's snapshot).
+    // Closed-equity series: snapshot-backed only. When absent (IB live,
+    // pre-cutover), leave empty — drill-down view will fall back to single
+    // line.
+    for (const h of closedHistory) {
+      if (h && h.date && typeof h.equity === "number") {
+        closedByDate[h.date] = Math.round(h.equity * 100) / 100;
+      }
+    }
+    // Live equity as final point of the TOTAL series — always overrides
+    // today from snapshots so the visible curve ends at the current
+    // live value (not the last 5-min cycle's snapshot).
     const pdata = portfolios[pname] || {};
     const eqLive = pdata.equity ?? initial;
     eqByDate[today] = Math.round(eqLive * 100) / 100;
+    // CLOSED series intentionally NOT overridden for today. Realized P&L
+    // only changes when a trade closes, so the last snapshot's closed
+    // value IS the live closed value (no recompute possible from open
+    // positions). The visible gap (total_live − closed_snapshot)
+    // therefore equals the live unrealized P&L by construction, even
+    // though total uses fresh Yahoo prices and closed uses the snapshot
+    // from the last save_state cycle.
 
     const dataArr = [];
+    const closedArr = [];
     let lastEq = initial;
+    let lastClosed = initial;
     const ptRadius = [];
     for (let i = 0; i < sortedDates.length; i++) {
       if (eqByDate[sortedDates[i]] !== undefined) lastEq = eqByDate[sortedDates[i]];
+      if (closedByDate[sortedDates[i]] !== undefined) lastClosed = closedByDate[sortedDates[i]];
       dataArr.push(lastEq);
+      closedArr.push(lastClosed);
       ptRadius.push(i === sortedDates.length - 1 ? 4 : 1);
     }
+    totalSeriesByPf[pname] = dataArr;
+    closedSeriesByPf[pname] = Object.keys(closedByDate).length ? closedArr : null;
 
     datasets.push({
       label: short, data: dataArr, borderColor: color,
-      fill: false, tension: 0.3, pointRadius: ptRadius, borderWidth: 2
+      fill: false, tension: 0.3, pointRadius: ptRadius, borderWidth: 2,
+      _pname: pname
     });
   }
 
-  _eqFullData = { labels: sortedDates, datasets };
+  _eqFullData = {
+    labels: sortedDates,
+    datasets,
+    closedSeriesByPf,
+    totalSeriesByPf,
+    pfInitials,
+    pfShort: Object.fromEntries(Object.keys(pfTrades).map(p => [p, PORTFOLIO_SHORT[p] || p.slice(0, 3).toUpperCase()])),
+    pfColors: Object.fromEntries(Object.keys(pfTrades).map(p => [p, PORTFOLIO_COLORS[p] || "#888"])),
+  };
 
   // Build HTML structure
   container.innerHTML =
     '<div class="section-hdr"><h2>Equity Curves <span class="cnt">' + datasets.length + ' portfolios</span></h2></div>' +
     '<div class="cc">' +
+      '<div class="filter-row" id="eq-pf-filter"></div>' +
       '<div class="filter-row" id="eq-filter"></div>' +
+      '<div id="eq-detail-stats" class="eq-detail-stats"></div>' +
       '<div class="eq-chart"><canvas id="ch-equity" role="img" aria-label="Equity curve chart"></canvas></div>' +
     '</div>';
 
-  // Filter buttons
-  const filterRow = document.getElementById("eq-filter");
-  if (filterRow) {
-    for (const [label, days] of [["All", "all"], ["14d", 14], ["7d", 7], ["5d", 5], ["3d", 3]]) {
+  // Portfolio drill-down chips
+  const pfFilterRow = document.getElementById("eq-pf-filter");
+  if (pfFilterRow) {
+    const chipDefs = [["All", "all"]];
+    for (const p of Object.keys(pfTrades)) chipDefs.push([_eqFullData.pfShort[p], p]);
+    if (!chipDefs.some(([, v]) => v === _eqSelectedPortfolio)) _eqSelectedPortfolio = "all";
+    for (const [label, value] of chipDefs) {
       const btn = el("span", {
-        className: "filter-btn" + (label === "All" ? " active" : ""),
+        className: "filter-btn" + (value === _eqSelectedPortfolio ? " active" : ""),
         tabindex: "0",
         role: "button"
       }, label);
       btn.addEventListener("click", () => {
+        _eqSelectedPortfolio = value;
+        pfFilterRow.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        _buildEquityChart(_eqCurrentDays);
+      });
+      pfFilterRow.appendChild(btn);
+    }
+  }
+
+  // Days filter buttons
+  const filterRow = document.getElementById("eq-filter");
+  if (filterRow) {
+    for (const [label, days] of [["All", "all"], ["14d", 14], ["7d", 7], ["5d", 5], ["3d", 3]]) {
+      const isActive = (days === _eqCurrentDays) || (label === "All" && _eqCurrentDays === "all");
+      const btn = el("span", {
+        className: "filter-btn" + (isActive ? " active" : ""),
+        tabindex: "0",
+        role: "button"
+      }, label);
+      btn.addEventListener("click", () => {
+        _eqCurrentDays = days;
         filterRow.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         _buildEquityChart(days);
@@ -735,13 +802,72 @@ function renderEquityCurve(data) {
     }
   }
 
-  _buildEquityChart("all");
+  _buildEquityChart(_eqCurrentDays);
 }
 
 function _buildEquityChart(days) {
   if (!_eqFullData) return;
   let labels = _eqFullData.labels;
-  let datasets = _eqFullData.datasets;
+  let datasets;
+  let detailStatsHtml = "";
+
+  if (_eqSelectedPortfolio && _eqSelectedPortfolio !== "all"
+      && _eqFullData.totalSeriesByPf[_eqSelectedPortfolio]) {
+    // ── Detail view: total + closed + shaded gap for one portfolio ──
+    const pname = _eqSelectedPortfolio;
+    const color = _eqFullData.pfColors[pname];
+    const short = _eqFullData.pfShort[pname];
+    const totalArr = _eqFullData.totalSeriesByPf[pname];
+    const closedArr = _eqFullData.closedSeriesByPf[pname];
+    const initial = _eqFullData.pfInitials[pname] || 10000;
+
+    const totalDS = {
+      label: short + " total", data: [...totalArr], borderColor: color,
+      fill: false, tension: 0.3, pointRadius: 0, borderWidth: 2
+    };
+    datasets = [totalDS];
+    if (closedArr) {
+      // Closed dataset rendered first so it sits below total in legend.
+      const closedDS = {
+        label: short + " closed", data: [...closedArr], borderColor: color,
+        fill: false, tension: 0.3, pointRadius: 0, borderWidth: 1.5,
+        borderDash: [4, 4]
+      };
+      // Fill between closed and total: green when total > closed (open
+      // winners), red when total < closed (open losers). Chart.js
+      // fill.target = dataset index; fill is drawn from this dataset
+      // toward the target.
+      datasets = [
+        closedDS,
+        {
+          ...totalDS,
+          fill: {
+            target: 0,
+            above: "rgba(63, 185, 80, 0.10)",
+            below: "rgba(248, 81, 73, 0.10)"
+          }
+        }
+      ];
+    }
+
+    // Header stats: today's total, closed, floating gap.
+    const totalNow = totalArr[totalArr.length - 1] ?? initial;
+    const closedNow = closedArr ? closedArr[closedArr.length - 1] : totalNow;
+    const floating = totalNow - closedNow;
+    const fmt = v => "$" + Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+    const floatColor = floating >= 0 ? "#3fb950" : "#f85149";
+    const floatSign = floating >= 0 ? "+" : "";
+    detailStatsHtml =
+      '<div class="eq-stat"><span class="eq-stat-lbl">Total</span> '
+        + '<span class="eq-stat-val">' + fmt(totalNow) + '</span></div>'
+      + '<div class="eq-stat"><span class="eq-stat-lbl">Closed</span> '
+        + '<span class="eq-stat-val">' + fmt(closedNow) + '</span></div>'
+      + '<div class="eq-stat"><span class="eq-stat-lbl">Floating</span> '
+        + '<span class="eq-stat-val" style="color:' + floatColor + '">'
+        + floatSign + fmt(floating) + '</span></div>';
+  } else {
+    datasets = _eqFullData.datasets;
+  }
 
   if (days !== "all") {
     const numDays = parseInt(days);
@@ -750,9 +876,12 @@ function _buildEquityChart(days) {
     datasets = datasets.map(ds => ({
       ...ds,
       data: ds.data.slice(sliceIdx),
-      pointRadius: ds.pointRadius ? ds.pointRadius.slice(sliceIdx) : [1]
+      pointRadius: Array.isArray(ds.pointRadius) ? ds.pointRadius.slice(sliceIdx) : ds.pointRadius
     }));
   }
+
+  const statsEl = document.getElementById("eq-detail-stats");
+  if (statsEl) statsEl.innerHTML = detailStatsHtml;
 
   const cv = document.getElementById("ch-equity");
   if (!cv) return;

@@ -24,6 +24,7 @@ The fix in ``_save_state_to_db``:
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from src.core.types import Position
 from src.paper_trading.portfolio import Portfolio
@@ -246,5 +247,72 @@ def test_save_state_invariants_hold_across_cycles(tmp_path: Path) -> None:
         db.reconcile.check_cash_invariant()
         db.reconcile.check_position_invariant()
         db.reconcile.check_trade_linkage()
+    finally:
+        db.close()
+
+
+def test_save_ib_snapshot_writes_row_when_connected(tmp_path: Path) -> None:
+    """When ib_executor returns a valid net_liquidation, an IB_LIVE snapshot is persisted."""
+    db = TradingDB(path=tmp_path / "test.db")
+    try:
+        _seed_portfolio(db, portfolio="HYBRID", initial=10000.0)
+        sm = _build_state_manager(tmp_path, db)
+
+        ib_exec = MagicMock()
+        ib_exec.get_ib_account_summary.return_value = {
+            "net_liquidation": 13500.0,
+            "total_cash": 8000.0,
+            "gross_position_value": 5500.0,
+        }
+        ib_exec.get_ib_positions.return_value = [
+            {"symbol": "AAPL", "unrealized_pnl": 150.0},
+            {"symbol": "MSFT", "unrealized_pnl": 50.0},
+        ]
+        sm._save_ib_snapshot(ib_exec)
+
+        row = db.snapshots.latest("IB_LIVE")
+        assert row is not None
+        assert row.equity == 13500.0
+        assert row.cash == 8000.0
+        assert row.unrealized_pnl == 200.0  # 150 + 50
+        assert row.open_positions == 2
+    finally:
+        db.close()
+
+
+def test_save_ib_snapshot_skips_when_net_liq_zero(tmp_path: Path) -> None:
+    """No snapshot written when net_liquidation is 0 (no live IB connection)."""
+    db = TradingDB(path=tmp_path / "test.db")
+    try:
+        sm = _build_state_manager(tmp_path, db)
+        ib_exec = MagicMock()
+        ib_exec.get_ib_account_summary.return_value = {"net_liquidation": 0.0}
+        sm._save_ib_snapshot(ib_exec)
+        assert db.snapshots.latest("IB_LIVE") is None
+    finally:
+        db.close()
+
+
+def test_save_ib_snapshot_isolated_from_paper_failure(tmp_path: Path) -> None:
+    """An ib_executor that raises does NOT break paper save_state.
+
+    Verifies the advisor-flagged isolation: IB writes are wrapped in
+    try/except so any heartbeat hiccup leaves paper persistence intact.
+    """
+    db = TradingDB(path=tmp_path / "test.db")
+    try:
+        _seed_portfolio(db, portfolio="HYBRID", initial=10000.0)
+        sm = _build_state_manager(tmp_path, db)
+
+        ib_exec = MagicMock()
+        ib_exec.get_ib_account_summary.side_effect = RuntimeError("IB connection lost")
+
+        p = Portfolio(name="HYBRID", initial_capital=10000.0)
+        p.cash = 10100.0
+        ok = sm.save_state(portfolios={"HYBRID": p}, ib_executor=ib_exec)
+        assert ok, "paper save_state must succeed even when ib_executor raises"
+        # Paper snapshot exists; IB snapshot does NOT.
+        assert db.snapshots.latest("HYBRID") is not None
+        assert db.snapshots.latest("IB_LIVE") is None
     finally:
         db.close()

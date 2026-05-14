@@ -97,6 +97,11 @@ tbody tr{transition:background .1s}tbody tr:hover{background:rgba(88,166,255,.04
 .hm-legend{display:flex;align-items:center;gap:4px;margin-top:8px;font-size:.65rem;color:var(--t3)}.hm-legend .hm-cell{cursor:default}
 .hm-stats{display:flex;gap:16px;margin-top:8px;font-size:.78rem}
 .eq-chart{height:350px;position:relative}
+.eq-detail-stats{display:flex;gap:18px;margin:6px 0 8px 0;font-size:.78rem;flex-wrap:wrap}
+.eq-detail-stats:empty{display:none}
+.eq-detail-stats .eq-stat{display:flex;gap:6px;align-items:baseline}
+.eq-detail-stats .eq-stat-lbl{color:var(--t3);font-size:.7rem;text-transform:uppercase;letter-spacing:.04em}
+.eq-detail-stats .eq-stat-val{color:var(--t1);font-weight:600;font-variant-numeric:tabular-nums}
 .pf-card .mets3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--bd)}
 /* Multi-value filter dropdown */
 .filter-dropdown{position:fixed;background:var(--bg1);border:1px solid var(--bd2);border-radius:6px;padding:8px;z-index:1000;max-height:320px;overflow-y:auto;min-width:140px;box-shadow:0 4px 16px rgba(0,0,0,.4)}

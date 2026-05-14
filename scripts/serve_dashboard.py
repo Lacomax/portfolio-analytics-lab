@@ -550,15 +550,26 @@ def build_api_data_response(
             if not isinstance(pdata, dict):
                 continue
             try:
-                snapshots = list(
-                    trading_db.snapshots.daily_equity_history(pname_lower.upper(), days=60)
+                snapshots_split = list(
+                    trading_db.snapshots.daily_equity_history_split(pname_lower.upper(), days=60)
                 )
             except Exception:
-                snapshots = []
+                snapshots_split = []
+            initial_cap = float(pdata.get("initial_capital") or 10000.0)
+            trades = pdata.get("trades_history") or []
+            # Total equity series: snapshot.equity at each date (marked to market).
             pdata["equity_history"] = _build_equity_history_hybrid(
-                trades=pdata.get("trades_history") or [],
-                snapshots=snapshots,
-                initial_capital=float(pdata.get("initial_capital") or 10000.0),
+                trades=trades,
+                snapshots=[(d, eq) for (d, eq, _r) in snapshots_split],
+                initial_capital=initial_cap,
+            )
+            # Closed equity series: drill-down overlay. Snapshot value =
+            # initial_capital + realized_pnl (== equity - unrealized_pnl by
+            # construction in state_manager._portfolio_to_snapshot_row).
+            pdata["closed_equity_history"] = _build_equity_history_hybrid(
+                trades=trades,
+                snapshots=[(d, initial_cap + r) for (d, _eq, r) in snapshots_split],
+                initial_capital=initial_cap,
             )
     else:
         path = state_path or STATE_FILE
@@ -754,32 +765,93 @@ def build_api_data_response(
         # subsequent day diverges by a fraction of the total. The live
         # equity field is left as the real IB-side calculation so the IB
         # card header shows the true number.
-        ib_snapshots: list[tuple[str, float]] = []
+        # Prefer real IB_LIVE snapshots (written by state_manager when
+        # ib_executor is active). When they exist, use them directly for
+        # both the total walk AND the closed walk (closed = equity − unrealized
+        # at each snapshot date — no $10K anchor required). Otherwise fall
+        # back to the synthetic scaled-CARVER curve below (legacy path until
+        # snapshots accumulate post-deploy).
+        ib_real_split: list[tuple[str, float, float, float]] = []
         if trading_db is not None:
             try:
-                ib_snapshots = list(trading_db.snapshots.daily_equity_history("CARVER", days=60))
+                ib_real_split = list(
+                    trading_db.snapshots.daily_equity_history_full("IB_LIVE", days=60)
+                )
             except Exception:
-                ib_snapshots = []
+                ib_real_split = []
 
         ib_history: list[dict[str, float]] = []
-        if ib_snapshots:
-            n = len(ib_snapshots)
-            carver_today = portfolios.get("carver", {}).get("equity") or ib_snapshots[-1][1]
-            total_divergence = float(carver_today) - float(ib_equity)
+        ib_closed_history_from_snapshots: list[dict[str, float]] | None = None
+
+        if ib_real_split:
+            # Real IB walk: emit total and closed series both from snapshots.
             from datetime import date as _date
             from datetime import timedelta as _td
 
             try:
-                anchor_date = (_date.fromisoformat(ib_snapshots[0][0]) - _td(days=1)).isoformat()
+                anchor_date = (_date.fromisoformat(ib_real_split[0][0]) - _td(days=1)).isoformat()
             except ValueError:
-                anchor_date = ib_snapshots[0][0]
-            ib_history.append({"date": anchor_date, "equity": 10_000.0})
-            for i, (d, carver_eq) in enumerate(ib_snapshots):
-                # Linear: factor 0 at first snapshot (no divergence) → 1 at last
-                factor = i / max(1, n - 1)
-                scaled_eq = carver_eq - factor * total_divergence
-                ib_history.append({"date": d, "equity": round(scaled_eq, 2)})
+                anchor_date = ib_real_split[0][0]
+            first_eq = ib_real_split[0][1]
+            first_closed = first_eq - ib_real_split[0][3]
+            ib_history.append({"date": anchor_date, "equity": round(first_eq, 2)})
+            ib_closed_history_from_snapshots = [
+                {"date": anchor_date, "equity": round(first_closed, 2)}
+            ]
+            for d, eq, _r, unreal in ib_real_split:
+                ib_history.append({"date": d, "equity": round(eq, 2)})
+                ib_closed_history_from_snapshots.append(
+                    {"date": d, "equity": round(eq - unreal, 2)}
+                )
+        else:
+            # Fallback: scaled CARVER snapshots (synthetic until IB_LIVE
+            # snapshots accumulate). Comment block below explains the
+            # rationale for the linear scaling.
+            ib_snapshots: list[tuple[str, float]] = []
+            if trading_db is not None:
+                try:
+                    ib_snapshots = list(
+                        trading_db.snapshots.daily_equity_history("CARVER", days=60)
+                    )
+                except Exception:
+                    ib_snapshots = []
+            if ib_snapshots:
+                n = len(ib_snapshots)
+                carver_today = portfolios.get("carver", {}).get("equity") or ib_snapshots[-1][1]
+                total_divergence = float(carver_today) - float(ib_equity)
+                from datetime import date as _date
+                from datetime import timedelta as _td
+
+                try:
+                    anchor_date = (
+                        _date.fromisoformat(ib_snapshots[0][0]) - _td(days=1)
+                    ).isoformat()
+                except ValueError:
+                    anchor_date = ib_snapshots[0][0]
+                ib_history.append({"date": anchor_date, "equity": 10_000.0})
+                for i, (d, carver_eq) in enumerate(ib_snapshots):
+                    factor = i / max(1, n - 1)
+                    scaled_eq = carver_eq - factor * total_divergence
+                    ib_history.append({"date": d, "equity": round(scaled_eq, 2)})
         portfolios["ib_live"]["equity_history"] = ib_history
+
+        # IB closed-equity history.
+        # PRIMARY: when real IB_LIVE snapshots exist, ``closed = equity − unrealized``
+        # at each historical date (exact, broker-anchored).
+        # FALLBACK: trades-walk anchored at the inferred real IB funding F,
+        # where F ≈ ib_equity − (ib_realized − ib_commissions) − ib_unrealized.
+        # With either path, today's gap on the IB chart equals real
+        # open-position floating P&L (not the funding-above-$10K residual).
+        if ib_closed_history_from_snapshots is not None:
+            portfolios["ib_live"]["closed_equity_history"] = ib_closed_history_from_snapshots
+        else:
+            ib_initial_real = ib_equity - (ib_realized - ib_commissions) - ib_unrealized
+            portfolios["ib_live"]["closed_equity_history"] = _build_equity_history_hybrid(
+                trades=ib_trades,
+                snapshots=[],
+                initial_capital=ib_initial_real,
+                fees_extractor=_ib_trade_fees,
+            )
 
     # Fetch live Yahoo prices for ALL open positions (paper + IB)
     _refresh_live_prices(portfolios, ib_positions)

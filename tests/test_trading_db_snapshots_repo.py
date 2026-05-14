@@ -120,3 +120,85 @@ def test_daily_equity_history_respects_days_window(repo: SnapshotsRepo) -> None:
     by_date = dict(history)
     assert str(today) in by_date
     assert str(far_past) not in by_date
+
+
+def test_daily_equity_history_split_returns_realized(repo: SnapshotsRepo) -> None:
+    """``daily_equity_history_split`` returns (date, equity, realized_pnl).
+
+    Used by the dashboard's drill-down view to render a "closed equity"
+    overlay (initial_capital + realized_pnl) alongside the marked-to-market
+    total equity line.
+    """
+    from datetime import UTC, datetime
+
+    today = datetime.now(UTC).date()
+    repo.insert(
+        _sample(ts=f"{today}T10:00:00+00:00", equity=10300, realized_pnl=120, unrealized_pnl=180)
+    )
+    history = repo.daily_equity_history_split("HYBRID", days=7)
+    assert len(history) == 1
+    d, eq, realized = history[0]
+    assert d == str(today)
+    assert eq == 10300.0
+    assert realized == 120.0
+
+
+def test_daily_equity_history_split_last_of_day_wins(repo: SnapshotsRepo) -> None:
+    """Intra-day snapshots collapse to last-of-day for both equity and realized."""
+    from datetime import UTC, datetime
+
+    today = datetime.now(UTC).date()
+    repo.insert(_sample(ts=f"{today}T08:00:00+00:00", equity=10100, realized_pnl=50))
+    repo.insert(_sample(ts=f"{today}T16:00:00+00:00", equity=10250, realized_pnl=200))
+    history = repo.daily_equity_history_split("HYBRID", days=7)
+    assert len(history) == 1
+    _d, eq, realized = history[0]
+    assert eq == 10250.0
+    assert realized == 200.0
+
+
+def test_daily_equity_history_full_returns_unrealized(repo: SnapshotsRepo) -> None:
+    """``daily_equity_history_full`` returns (date, equity, realized, unrealized).
+
+    Used by the IB drill-down to compute closed equity as
+    ``equity - unrealized`` (IB realized isn't known broker-side because
+    the account's initial funding is unknown to the codebase).
+    """
+    from datetime import UTC, datetime
+
+    today = datetime.now(UTC).date()
+    repo.insert(
+        _sample(
+            portfolio="IB_LIVE",
+            ts=f"{today}T10:00:00+00:00",
+            equity=13_000,
+            realized_pnl=0,
+            unrealized_pnl=300,
+        )
+    )
+    history = repo.daily_equity_history_full("IB_LIVE", days=7)
+    assert len(history) == 1
+    _d, eq, realized, unreal = history[0]
+    assert eq == 13_000.0
+    assert realized == 0.0
+    assert unreal == 300.0
+    assert eq - unreal == 12_700.0  # closed equity for IB
+
+
+def test_daily_equity_history_full_partitions_by_portfolio(repo: SnapshotsRepo) -> None:
+    """Cross-portfolio rows don't leak: IB_LIVE and HYBRID stay separate."""
+    from datetime import UTC, datetime
+
+    today = datetime.now(UTC).date()
+    repo.insert(
+        _sample(portfolio="HYBRID", ts=f"{today}T10:00:00+00:00", equity=10_100, unrealized_pnl=50)
+    )
+    repo.insert(
+        _sample(
+            portfolio="IB_LIVE", ts=f"{today}T10:00:00+00:00", equity=13_000, unrealized_pnl=300
+        )
+    )
+    hyb = repo.daily_equity_history_full("HYBRID", days=7)
+    ib = repo.daily_equity_history_full("IB_LIVE", days=7)
+    assert hyb[0][3] == 50.0
+    assert ib[0][3] == 300.0

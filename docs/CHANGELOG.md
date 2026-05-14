@@ -5,6 +5,79 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.138.0 — Feature: closed equity overlay in dashboard drill-down view + real IB snapshots — 2026-05-14
+
+Adds a "closed equity" series alongside the existing total-equity curve in
+the dashboard equity-curve section, surfaced via a per-portfolio drill-down
+selector. The closed curve isolates realized P&L from open-position
+mark-to-market, making it easy to spot days where the bot took big
+realized drawdowns masked by floating winners (see the 2026-05-06 CARVER
+incident: −$2,353 realized swing in one day, hidden by +$2,610 in
+unrealized winners on the total curve).
+
+**Frontend** (`scripts/dashboard_static/app.js`, `style.css`):
+- New chip row above the days filter: `[All][CON][HYBRID][SMART][CARVER][MAX][IB]`
+- "All" view unchanged (5 total-equity lines, one per portfolio).
+- Drill-down view: total (solid) + closed (dashed) + shaded area between
+  them. Fill is green when total > closed (open winners floating), red
+  when total < closed (open losers floating).
+- Header stats row: `TOTAL $X / CLOSED $Y / FLOATING ±$Z` (color-signed).
+
+**Backend — paper portfolios** (`scripts/serve_dashboard.py`,
+`src/persistence/trading_db/repositories/snapshots.py`):
+- New `SnapshotsRepo.daily_equity_history_split()` returns
+  `(date, equity, realized_pnl)` tuples (last snapshot per day).
+- New `closed_equity_history` field per portfolio in `/api/data`:
+  same hybrid algorithm as `equity_history`, but snapshot dates use
+  `initial_capital + realized_pnl` instead of mark-to-market `equity`.
+- Today's closed point intentionally NOT overridden in JS — realized
+  P&L only changes when a trade closes, so the last snapshot value IS
+  the live closed value. Total still overrides today with `pdata.equity`
+  (fresh Yahoo prices). Gap therefore equals live unrealized by construction.
+
+**Backend — IB Live (B+C)** (`src/paper_trading/state_manager.py`,
+`paper_trader_v4.py`):
+- **B (anchor fix)** — IB closed walk anchors at the inferred real IB
+  funding `F ≈ ib_equity − (ib_realized − ib_commissions) − ib_unrealized`
+  instead of $10K. Solves the "tremendo GAP" observation where the IB
+  drill-down showed +$3,928 floating that was 95% account-funding-above-$10K
+  noise rather than real unrealized. Today's gap now equals real
+  ib_unrealized (~$192 on the test data).
+- **C (real snapshots)** — Each `save_state()` cycle (~5min) now persists
+  a row with `portfolio="IB_LIVE"` to the existing `snapshots` table
+  (`equity = net_liquidation`, `unrealized_pnl = sum(open IB positions)`,
+  `cash = total_cash`). Dashboard prefers these when they exist
+  (`daily_equity_history_full("IB_LIVE")`), computing
+  `closed[d] = equity[d] − unrealized[d]` exactly. Falls back to the
+  scaled-CARVER synthesis when no IB_LIVE snapshots exist yet (legacy
+  path until snapshots accumulate post-deploy).
+- **Isolation**: IB snapshot writes live OUTSIDE the paper-portfolio
+  atomic transaction in their own try/except. An IB heartbeat hiccup
+  cannot break paper state persistence.
+- **Invariant note**: IB_LIVE rows do NOT honor the paper-side identity
+  `equity ≈ initial_capital + realized + unrealized` because the
+  broker's initial funding is unknown to the codebase. Documented in
+  `_save_ib_snapshot` docstring; future reconcile checks must
+  special-case `portfolio="IB_LIVE"`.
+
+**Tests** (+5 cases):
+- `test_daily_equity_history_split_returns_realized` +
+  `test_daily_equity_history_split_last_of_day_wins` +
+  `test_daily_equity_history_full_returns_unrealized` +
+  `test_daily_equity_history_full_partitions_by_portfolio` in
+  `tests/test_trading_db_snapshots_repo.py`.
+- `test_api_data_emits_closed_equity_history` in
+  `tests/test_dashboard_api_db.py`.
+- `test_save_ib_snapshot_writes_row_when_connected` +
+  `test_save_ib_snapshot_skips_when_net_liq_zero` +
+  `test_save_ib_snapshot_isolated_from_paper_failure` in
+  `tests/test_save_state_event_source.py` — the last verifies the
+  advisor-flagged isolation: a raising `ib_executor` does NOT break
+  paper `save_state`.
+
+Net diff: +578 / −31 LOC. Feature-add PR, exempt from the net-negative
+maintenance policy.
+
 ## v3.137.18 — Cleanup: pyproject version reconciliation + orphan YAML keys + scanner drops unsizeable signals (Bug #215) — 2026-05-13
 
 Three concerns bundled as a tech-debt cleanup release. Net diff is

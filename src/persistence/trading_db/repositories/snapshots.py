@@ -99,3 +99,53 @@ class SnapshotsRepo:
             (portfolio, days),
         ).fetchall()
         return [(r["date"], float(r["equity"])) for r in rows]
+
+    def daily_equity_history_full(
+        self, portfolio: str, days: int = 30
+    ) -> list[tuple[str, float, float, float]]:
+        """Return ``[(date, equity, realized_pnl, unrealized_pnl), ...]``
+        — last snapshot per day with all three P&L components.
+
+        Used by the IB drill-down view to compute closed equity as
+        ``equity - unrealized_pnl`` (the broker-side analog: realized for IB
+        isn't computable without knowing the account's initial funding,
+        so we derive closed from the equity/unrealized pair instead).
+        """
+        conn = self._conn()
+        rows = conn.execute(
+            "SELECT substr(ts, 1, 10) AS date, equity, realized_pnl, "
+            "       unrealized_pnl, MAX(ts) AS max_ts "
+            "FROM snapshots "
+            "WHERE portfolio = ? "
+            "  AND ts >= date('now', '-' || ? || ' days') "
+            "GROUP BY substr(ts, 1, 10) "
+            "ORDER BY date",
+            (portfolio, days),
+        ).fetchall()
+        return [
+            (r["date"], float(r["equity"]), float(r["realized_pnl"]), float(r["unrealized_pnl"]))
+            for r in rows
+        ]
+
+    def daily_equity_history_split(
+        self, portfolio: str, days: int = 30
+    ) -> list[tuple[str, float, float]]:
+        """Like :meth:`daily_equity_history` but also returns ``realized_pnl``.
+
+        Returns ``[(date, equity, realized_pnl), ...]`` — last snapshot per
+        day. Used by the dashboard to render the "closed equity" overlay
+        (drill-down view): ``closed_equity = initial_capital + realized_pnl``,
+        which equals ``equity - unrealized_pnl`` by construction in
+        ``state_manager._portfolio_to_snapshot_row``.
+        """
+        conn = self._conn()
+        rows = conn.execute(
+            "SELECT substr(ts, 1, 10) AS date, equity, realized_pnl, MAX(ts) AS max_ts "
+            "FROM snapshots "
+            "WHERE portfolio = ? "
+            "  AND ts >= date('now', '-' || ? || ' days') "
+            "GROUP BY substr(ts, 1, 10) "
+            "ORDER BY date",
+            (portfolio, days),
+        ).fetchall()
+        return [(r["date"], float(r["equity"]), float(r["realized_pnl"])) for r in rows]

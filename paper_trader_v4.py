@@ -1050,6 +1050,7 @@ class PaperTraderV4:
             current_vix=self.current_vix,
             last_scan_time=self.last_scan_time,
             max_retries=max_retries,
+            ib_executor=self._ib_executor,
         )
 
     def _log_decision(

@@ -698,6 +698,7 @@ class StateManager:
         current_vix: float = 0.0,
         last_scan_time: datetime | None = None,
         max_retries: int = 3,
+        ib_executor: Any = None,
     ) -> bool:
         """Save state with retry logic for I/O failures.
 
@@ -724,6 +725,13 @@ class StateManager:
         # non-finite equity before touching the JSON path.
         if self._db is not None:
             self._save_state_to_db(portfolios)
+            # IB snapshot — best-effort, isolated from the paper transaction
+            # so an ib_executor hiccup never breaks paper state persistence.
+            if ib_executor is not None:
+                try:
+                    self._save_ib_snapshot(ib_executor)
+                except Exception as exc:
+                    self._logger.debug("IB snapshot write skipped: %s", exc, exc_info=True)
 
         for attempt in range(max_retries):
             try:
@@ -1030,6 +1038,79 @@ class StateManager:
             losses=losses,
             total_commissions=float(p.total_commissions),
         )
+
+    def _save_ib_snapshot(self, ib_executor: Any) -> None:
+        """Persist an IB_LIVE snapshot row from live broker account data.
+
+        Maps the IB account summary into the existing ``snapshots`` table
+        with portfolio="IB_LIVE":
+          - ``equity`` = ``net_liquidation`` (canonical broker equity)
+          - ``cash`` = ``total_cash``
+          - ``unrealized_pnl`` = sum of open IB positions' unrealized P&L
+          - ``realized_pnl`` = 0.0 (not computable broker-side without
+            knowing the account's initial funding; the dashboard derives
+            "closed equity" from ``equity - unrealized`` for IB instead)
+
+        Invariant note: IB_LIVE rows do NOT honor the paper-side invariant
+        ``equity ≈ initial_capital + realized + unrealized`` because the
+        broker's initial funding is unknown to this codebase. Any future
+        reconcile check must skip portfolio="IB_LIVE" or special-case it.
+
+        Skips writing when net_liquidation <= 0 (no live IB connection or
+        empty account). Called from save_state() inside its own try/except
+        so any IB hiccup is fully isolated from paper persistence.
+        """
+        assert self._db is not None
+        try:
+            account = ib_executor.get_ib_account_summary()
+        except Exception as exc:
+            self._logger.debug("IB account summary unavailable: %s", exc, exc_info=True)
+            return
+        if not account:
+            return
+        net_liq = float(account.get("net_liquidation") or 0.0)
+        if net_liq <= 0:
+            return  # no live IB connection / empty account
+
+        # Unrealized P&L: sum across open IB positions.
+        try:
+            positions = ib_executor.get_ib_positions() or []
+        except Exception as exc:
+            self._logger.debug("IB positions unavailable: %s", exc, exc_info=True)
+            positions = []
+        unrealized = 0.0
+        for p in positions:
+            if not isinstance(p, dict):
+                continue
+            try:
+                unrealized += float(p.get("unrealized_pnl") or 0.0)
+            except (TypeError, ValueError):
+                continue
+
+        from src.persistence.trading_db.dtos import SnapshotRow as _SnapshotRow
+
+        row = _SnapshotRow(
+            id=None,
+            portfolio="IB_LIVE",
+            ts=datetime.now(UTC).isoformat(),
+            equity=net_liq,
+            cash=float(account.get("total_cash") or 0.0),
+            realized_pnl=0.0,
+            unrealized_pnl=unrealized,
+            fees_total=0.0,
+            open_positions=len(positions),
+            heat_pct=0.0,
+            peak_equity=net_liq,
+            drawdown_pct=0.0,
+            vix=None,
+            consecutive_losses=0,
+            cooling_until=None,
+            total_trades=0,
+            wins=0,
+            losses=0,
+            total_commissions=0.0,
+        )
+        self._db.snapshots.insert(row)
 
     def _position_to_row(
         self, portfolio: str, symbol: str, pos: Position, now_iso: str
