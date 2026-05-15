@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.138.1 — Fix: exclude IB_LIVE from cash reconciliation invariant — 2026-05-15
+
+`ReconcileService.check_cash_invariant()` enforces
+`SUM(cash_events.delta_cash) == snapshots.latest.cash` per portfolio. The 5
+paper portfolios (CON/HYBRID/SMART/CARVER/MAX) are event-sourced, but
+`IB_LIVE`'s cash is read live from the IB API (`net_liquidation`) and
+persisted only via the snapshots written in v3.138.0 — its `cash_events`
+table is empty by design. Including it in the invariant produces a
+spurious drift of `-snapshot.cash` on every restart after the first
+`IB_LIVE` snapshot row is written. The v3.138.0 changelog flagged this
+("future reconcile checks must special-case `portfolio='IB_LIVE'`"); this
+PR closes that gap.
+
+**Incident 2026-05-15**: TWS died twice (overnight + ~14:00 Berlin). On
+the second auto-restart, `_reconcile_startup()` raised
+`ReconciliationError: cash reconciliation drift: IB_LIVE: -8458.09` and
+blocked daemon startup. With TWS dead, the bot could not recover even
+after the operator manually relaunched IBC.
+
+**Fix** (`src/persistence/trading_db/reconcile.py`):
+- New module constant
+  `_NON_EVENT_SOURCED_PORTFOLIOS = frozenset({"IB_LIVE"})`.
+- `check_cash_invariant()` subtracts that set from the portfolios it
+  iterates: `(set(event_sums) | set(latest_cash)) - _NON_EVENT_SOURCED_PORTFOLIOS`.
+- `check_position_invariant()` and `check_trade_linkage()` are
+  unaffected — `IB_LIVE` positions ARE tracked via `position_events` and
+  share the `positions` / `trades` tables with the paper portfolios.
+
+**Why a set, not a flag**: any future broker-sourced portfolio (a second
+live account, a margin sub-account) joins the frozenset with a one-line
+change. The cash-event ledger and the broker snapshot are two distinct
+sources of truth; the invariant only applies to the first.
+
+**Tests**: 26 existing reconcile tests pass. Behaviour for the 5
+event-sourced portfolios is unchanged (the snapshot DB has no `IB_LIVE`
+rows in CI fixtures, so the difference set is empty on those runs).
+
+Net diff: +9 / −2 LOC (`reconcile.py`) + version bump in `pyproject.toml`
+(3.138.0 → 3.138.1). Fix PR, exempt from net-negative policy
+(touches a single defect site).
+
 ## v3.138.0 — Feature: closed equity overlay in dashboard drill-down view + real IB snapshots — 2026-05-14
 
 Adds a "closed equity" series alongside the existing total-equity curve in

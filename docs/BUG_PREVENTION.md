@@ -2343,6 +2343,69 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Test**: 2 new tests in `tests/test_ibc_hardkill.py` — `_build_ibc_spawn_env()` strips the var regardless of source-case (case-insensitive match), and `relaunch_ibc()` passes DEVNULL handles + the sanitised env to `Popen`.
 - **Detection**: After a hard-kill fires, grep `C:\IBC\Logs\ibc-*.txt` for `java.exe is not recognised` or `9009`. If present, the env strip regressed. If `for /f` parsing produces empty output and TWS never starts, the stdio DEVNULL settings regressed.
 
+## 216. State-Tracking Invariants Must Exclude Non-Event-Sourced Portfolios (PR TBD, v3.138.1 — 2026-05-15)
+
+- **Pattern**: A reconciliation invariant of the form
+  `SUM(event_log.delta) == latest_snapshot.value` is correct for an
+  *event-sourced* portfolio where every state change is appended to the
+  event log first, then aggregated into a snapshot. It is structurally
+  wrong for a *broker-sourced* portfolio whose snapshot value is fetched
+  from the broker API directly and whose event log is empty by design.
+  Applying the same invariant to both classes produces a drift equal to
+  `-snapshot.value` on every check, the moment the first broker snapshot
+  is persisted.
+- **Concrete failure mode (2026-05-15 incident)**: v3.138.0 added
+  `portfolio="IB_LIVE"` rows to the existing `snapshots` table so the
+  dashboard could compute IB closed-equity exactly. `IB_LIVE` has no
+  `cash_events` rows (its cash is broker-sourced — `net_liquidation`
+  from the IB API). `ReconcileService.check_cash_invariant()` still
+  iterated over `set(event_sums) | set(latest_cash)`, so the second
+  daemon restart of the day hit
+  `ReconciliationError: cash reconciliation drift: IB_LIVE: -8458.09`
+  and blocked startup. TWS was simultaneously down (twice in one day),
+  so the daemon could not self-recover.
+- **Root cause**: The cash invariant conflates two distinct sources of
+  truth for portfolio cash — the event-log ledger (paper portfolios) and
+  the broker API snapshot (IB_LIVE). They are both legitimately written
+  to the `snapshots` table by different code paths (`_save_paper_snapshot`
+  vs `_save_ib_snapshot`), but only one of them backs the snapshot with
+  events. The v3.138.0 changelog flagged this explicitly ("future
+  reconcile checks must special-case `portfolio='IB_LIVE'`"); the gap
+  shipped anyway because the invariant ran on a code path no test
+  covered with an `IB_LIVE` snapshot row present.
+- **Fix (PR TBD)**: `src/persistence/trading_db/reconcile.py` adds a
+  module-level frozenset `_NON_EVENT_SOURCED_PORTFOLIOS = {"IB_LIVE"}`
+  and subtracts it from the portfolios `check_cash_invariant()`
+  iterates. `check_position_invariant()` and `check_trade_linkage()` are
+  unaffected — `IB_LIVE` positions and trades are tracked through the
+  same shared tables, only its **cash** is broker-sourced.
+- **Rule (per-class invariants)**: When a single table holds rows from
+  two classes of writers (event-sourced + broker-sourced, computed +
+  imported, validated + trusted), every cross-row invariant must
+  declare which class it applies to. A frozenset of exempt keys at the
+  invariant site is the simplest expression of this and extends to a
+  third class with one line. Do not assume "the rest of the system
+  doesn't write to this table" — the v3.138.0 IB snapshot path was
+  added in isolation and the invariant did not know it existed.
+- **Rule (act on documented follow-ups before they bite)**: A
+  changelog or docstring note saying "future reconcile checks must
+  special-case X" is a deferred TODO with a fail-closed enforcement
+  point waiting for it. If the enforcement point exists and the
+  special case does not, the next restart that activates the path is
+  the regression test. Either land the special case in the same PR
+  that introduces the new writer, or wrap the invariant in a feature
+  flag until it does.
+- **Detection**: `ReconciliationError: cash reconciliation drift:
+  IB_LIVE: -<approx-snapshot-value>` at startup, where the drift
+  magnitude tracks IB account equity to the cent (it equals
+  `-(latest IB_LIVE snapshot.cash)` because `event_sums.get("IB_LIVE",
+  0.0)` returns 0). Any other broker-sourced portfolio added later
+  produces the same signature with its own name.
+- **Test**: 26 existing reconcile tests stay green. Future test
+  addition (TODO): a snapshot row with `portfolio="IB_LIVE"` plus zero
+  matching `cash_events` rows must NOT raise — current suite does not
+  cover this because no fixture seeds an `IB_LIVE` snapshot row.
+
 ## 215. Scanner Must Drop Unsizeable Signals at Source, Not Push shares=0 to entry_pipeline (PR TBD, v3.137.18 — 2026-05-13)
 
 - **Pattern**: Scanner computes per-symbol shares from ``max_position / price_usd`` and rounds to the exchange's board lot (TSE = 100, HKEX = 1000). If one full board lot costs more than ``max_position``, the scanner sets ``shares = 0`` and still appends the signal to the scan output. Downstream ``entry_pipeline.enter_position`` correctly rejects the signal (``src/paper_trading/entry_pipeline.py:778-780``) but logs ``Invalid shares/price for {SYM}: shares=0`` once per portfolio per scan — about 700 warnings/day on 6758.T and the rest of the TSE block, drowning real signal in noise.
