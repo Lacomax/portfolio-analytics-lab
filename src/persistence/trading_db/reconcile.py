@@ -25,6 +25,13 @@ from src.persistence.trading_db.exceptions import ReconciliationError
 _CASH_TOLERANCE = 0.01
 _SHARES_TOLERANCE = 1e-9
 
+# Portfolios whose cash is read live from the broker (IB API net_liquidation)
+# rather than reconstructed from a cash_events ledger. The cash invariant
+# `SUM(cash_events) == snapshots.latest.cash` does not apply to them — their
+# cash_events table is empty by design, so including them produces a spurious
+# drift equal to -snapshot.cash on every restart after the first snapshot.
+_NON_EVENT_SOURCED_PORTFOLIOS = frozenset({"IB_LIVE"})
+
 
 class ReconcileService:
     def __init__(self, conn_factory: Callable[[], sqlite3.Connection]):
@@ -52,7 +59,7 @@ class ReconcileService:
                 "  ON s.portfolio = latest.portfolio AND s.ts = latest.mx"
             ).fetchall()
         }
-        portfolios = set(event_sums) | set(latest_cash)
+        portfolios = (set(event_sums) | set(latest_cash)) - _NON_EVENT_SOURCED_PORTFOLIOS
         drifts: dict[str, float] = {}
         bad: list[str] = []
         for p in portfolios:
