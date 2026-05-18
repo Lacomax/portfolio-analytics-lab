@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.8 — fix: align Telegram /status IB column with dashboard — 2026-05-18
+
+After v3.140.7 the dashboard IB curve matched CARVER's shape with
+execution-cost offsets — operator was satisfied. Then noticed the
+Telegram ``/status`` IB column still showed `Tot=-$53` (NLV − baseline)
+while `Real + Unrl - Fees = -$588` and the dashboard reported `+$695`.
+Three different numbers across two displays for the same portfolio.
+
+Fix: bring ``/status`` IB column under the same Option B formula:
+
+  IB_Tot = CARVER_Tot - cum_fee_delta - cum_missed_pnl
+  IB_Eq  = $10K + IB_Tot
+  ib_realized = IB_Tot + ib_fees - ib_unrealized (derived)
+
+The ``realized`` field is now *derived* rather than `sum(trade.pnl)`,
+mirroring the paper-portfolio convention at
+``telegram_daemon._calc_portfolio_stats:731``
+(``realized = total_pnl + fees - unrealized``). Effect: the IB
+breakdown column ``Real + Unrl - Fees`` now equals Tot exactly,
+matching CON/HYB/SMT/CVR/MAX.
+
+Card values aligned with the dashboard:
+- Eq IB = ~$10,695 (paper-equivalent)
+- Tot IB = +$695, pnl_pct +6.95%
+- Real / Unrl / Fees breakdown sums to Tot by construction
+
+(``ib_cash`` still shows broker available cash for now — explicit
+broker-side context. A future refactor could fold it into the
+paper-equivalent formula but the breakdown integrity is the
+immediate fix.)
+
 ## v3.140.7 — feat: IB curve = CARVER + execution offsets (Option B) — 2026-05-18
 
 After the v3.140.6 trade-walk shipped, the operator audit revealed

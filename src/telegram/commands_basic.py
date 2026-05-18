@@ -459,41 +459,67 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             elif pnl < 0:
                 ib_losses += 1
 
-        # IB equity: prefer the real IBKR account net_liquidation from the
-        # live heartbeat (the canonical account-state metric). Mirrors the
-        # dashboard fix from v3.137.13 (PR #73) — the synthetic
-        # 10_000 + ib_total formula misses broker cash flows (FX conversion,
-        # dividends, real fees ≠ estimator, interest on idle cash) and
-        # understates true account value (synthetic ≈ $10.7K vs real
-        # net_liq ≈ $12.8K). Fallback chain matches the dashboard:
-        # net_liquidation → gross_position_value → synthetic.
         ib_account = ib_hb.get("account", {}) if ib_hb else {}
         _ib_net_liq = float(ib_account.get("net_liquidation") or 0.0)
-        _ib_gross_pos = float(ib_account.get("gross_position_value") or 0.0)
-        # IB Tot must reflect Eq - baseline so the column satisfies the
-        # same `Eq == initial + Tot` invariant the paper portfolios do.
-        # The paper formula (Real + Unrl - Fees) silently breaks for IB
-        # because NLV folds in broker funding, FX, dividends, real fees,
-        # and interest — none of which appear in the trade ledger.
-        # Baseline = first NLV captured by the bot (see
-        # ``src.utils.ib_baseline``); fall back to the legacy synthetic
-        # only when no baseline has been captured yet.
-        from src.utils.ib_baseline import get_baseline_nlv
 
-        ib_baseline = get_baseline_nlv()
-        if _ib_net_liq > 0:
-            ib_equity = _ib_net_liq
-            ib_total = (
-                ib_equity - ib_baseline
-                if ib_baseline is not None
-                else (ib_realized + ib_unrealized - ib_fees)
+        # v3.140.8: align /status IB column with the dashboard's
+        # Option B formula. CARVER's snapshot accounting captures
+        # partial exits + MTM + tiered trailing realizations that
+        # ``sum(trade.pnl)`` misses; the trades-only Tot (-$588) was
+        # ~$1,300 off from the dashboard ($+695). Operator wants
+        # the two displays consistent.
+        #
+        # Formula::
+        #     IB_Tot = CARVER_Tot - cum_fee_delta - cum_missed_pnl
+        #     IB_Eq  = $10K + IB_Tot
+        # Then derive ``ib_realized`` so the breakdown sums:
+        #     ib_realized = IB_Tot + ib_fees - ib_unrealized
+        # This mirrors the paper-portfolio convention (line 731 of
+        # ``telegram_daemon._calc_portfolio_stats``), making the IB
+        # column read identically to CON/HYB/SMT/CVR/MAX. The real
+        # broker NLV stays exposed via the ``ib_account`` lookups
+        # below (Cash IB still derives from broker maintenance margin).
+        carver_stats = stats.get("CVR", {})
+        carver_total_pnl = float(carver_stats.get("total_pnl") or 0.0)
+        carver_trades = carver.get("trades_history", []) if carver else []
+
+        # Cumulative execution-cost offsets vs CARVER's snapshot path.
+        cum_fee_delta = 0.0
+        for t in ib_trades_list:
+            ib_exec = t.get("ib_execution", {}) or {}
+            real_fee = float(ib_exec.get("commission") or 0) + float(
+                ib_exec.get("exit_commission") or 0
             )
-        elif _ib_gross_pos > 0:
-            ib_equity = _ib_gross_pos
-            ib_total = ib_realized + ib_unrealized - ib_fees
+            paper_fee = float(t.get("entry_commission") or 0) + float(t.get("exit_commission") or 0)
+            cum_fee_delta += real_fee - paper_fee
+
+        # Trades CARVER paper executed that IB missed (TWS disconnects,
+        # rejected orders). cum_missed_pnl uses NET P&L (paper fees
+        # already inside CARVER's Tot, so we mirror that source).
+        ib_keys = {(t.get("symbol"), (t.get("entry_time") or "")[:16]) for t in ib_trades_list}
+        cum_missed_pnl = 0.0
+        for t in carver_trades:
+            key = (t.get("symbol"), (t.get("entry_time") or "")[:16])
+            if key in ib_keys:
+                continue
+            cum_missed_pnl += (
+                float(t.get("pnl") or 0)
+                - float(t.get("entry_commission") or 0)
+                - float(t.get("exit_commission") or 0)
+            )
+
+        if _ib_net_liq > 0 or carver_total_pnl != 0:
+            ib_total = carver_total_pnl - cum_fee_delta - cum_missed_pnl
+            ib_equity = 10_000 + ib_total
+            # Derive ib_realized so the breakdown ``Real + Unrl - Fees``
+            # equals Tot, matching the paper-portfolio convention.
+            ib_realized = ib_total + ib_fees - ib_unrealized
         else:
+            # No CARVER baseline yet (very early startup) — fall back to
+            # the simple trades-only formula. Breakdown will sum but is
+            # less complete (misses partial exits etc.).
             ib_total = ib_realized + ib_unrealized - ib_fees
-            ib_equity = 10_000 + ib_total  # last-resort synthetic
+            ib_equity = 10_000 + ib_total
 
         # Calculate IB heat from paper positions with ib_execution (they have stop_loss)
         ib_heat_risk = 0.0
