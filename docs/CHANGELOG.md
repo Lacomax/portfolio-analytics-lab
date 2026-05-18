@@ -5,6 +5,59 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.0 — feat: IB-disconnect observability + cold-start retry — 2026-05-18
+
+(Skipped v3.139.0 because that version number already exists below as a
+historical PR-A1 entry from 2026-05-05 — `pyproject.toml` was reconciled
+back to v3.137.x in v3.137.18, but the changelog row stays for
+audit traceability.)
+
+Closes the diagnostic gap that turned every TWS death into "the bot
+went paper-only silently and we don't know why". Six concrete changes:
+
+1. **`src/utils/system_probe.py`** (new, ~190 LOC) — `probe_summary()`
+   returns one-line state like `tws_pid=10188, port_7497=open, net=ok`
+   plus `categorize_failure()` mapping to `PROCESS_CRASH` /
+   `API_NOT_READY` / `UPLINK_LOSS` / `OK` / `UNKNOWN`. Uses `psutil`
+   for the process scan and stdlib `socket` for port + Internet
+   reachability (TCP 443 to 1.1.1.1 — port 53 outbound is blocked on
+   many residential firewalls, so don't use it).
+2. **`_connect_ib_with_backoff` wiring** — logs the probe at the start
+   of the retry loop and again when abandoning, so the historical
+   `ConnectionRefusedError` mystery now carries its root cause forward
+   into incident review.
+3. **`IBKRConnector._on_error` categorisation** — Error 1100 now logs
+   `probe=[category=PROCESS_CRASH ...]` distinguishing "TWS died"
+   from "TWS alive but lost broker uplink". Rate-limited to once per
+   30 s so a 1100 burst (seen 7× in 31 min on 2026-05-18 06:25-06:56)
+   doesn't spam process scans.
+4. **Cold-start retry in `run_cycle`** — `_maybe_retry_ib_init()`
+   retries `_init_ib_connection()` every 10 cycles (~10 min) when
+   `_ib_executor is None`. Closes
+   [[feedback_ibc_supervisor_startup_gap]] — the 2026-05-15 ~7h
+   outage was caused by the boot-time helper exhausting its budget
+   with no further retry. Skipped in the 06:55-07:20 UTC reset
+   window to avoid the "Unrecognized Username or Password" wedge.
+5. **`src/utils/tws_log_reader.py`** (new, ~155 LOC) — `tail_disconnect_context()`
+   reads the last N lines of `C:\Jts\launcher.log` and the latest
+   `C:\IBC\Logs\IBC-*.txt`. Called from `run_cycle` when the supervisor
+   detects a fresh disconnect transition; output prefixed `[LAUNCHER]`
+   / `[IBC]` so grep lands on the right source. Encrypted
+   `.ibgzenc` rotations under `C:\Jts\<account>\` stay unreadable
+   (IB-proprietary), so we use what plain text is available.
+6. **Heartbeat enriched** — `data["ib_executor"]` now carries
+   `last_disconnect_at`, `last_reconnect_at`, `disconnects_24h`,
+   `downtime_today_s`, `tws_process_alive`, `tws_pid`, `port_open`,
+   `disabled_since`. `PaperTraderV4._compute_ib_metrics()` maintains
+   the 24h sliding window + per-UTC-day downtime counter. Telegram
+   `/status` and the dashboard can now render IB-stability trends
+   without log grep.
+
+Tests: 32 new (system_probe 17, tws_log_reader 15) all green, plus
+the 168 existing tests in modified areas (paper_trader_ib_backoff,
+state_manager, ibkr_connector, connector) untouched. No new
+dependencies (psutil + stdlib socket already pinned).
+
 ## v3.138.1 — Fix: exclude IB_LIVE from cash reconciliation invariant — 2026-05-15
 
 `ReconcileService.check_cash_invariant()` enforces

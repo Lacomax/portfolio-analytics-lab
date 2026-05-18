@@ -2343,6 +2343,49 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Test**: 2 new tests in `tests/test_ibc_hardkill.py` — `_build_ibc_spawn_env()` strips the var regardless of source-case (case-insensitive match), and `relaunch_ibc()` passes DEVNULL handles + the sanitised env to `Popen`.
 - **Detection**: After a hard-kill fires, grep `C:\IBC\Logs\ibc-*.txt` for `java.exe is not recognised` or `9009`. If present, the env strip regressed. If `for /f` parsing produces empty output and TWS never starts, the stdio DEVNULL settings regressed.
 
+## 217. Cold-Start IB Init Failure Must Periodic-Retry, Not One-Shot (PR TBD, v3.140.0 — 2026-05-18)
+
+- **Pattern**: `paper_trader_v4._init_ib_connection` exhausts its 10-minute
+  exponential backoff at boot. The helper returns with `_ib_executor = None`
+  and **no further retry path exists** until the daemon is restarted. Every
+  cycle after boot trades paper-only silently; Telegram /status still shows
+  "running" because the daemon itself is healthy. Recurring outage: the
+  2026-05-15 ~7h paper-only stretch and the 2026-05-17 21:49-23:40 stretch
+  both fit this pattern exactly. Documented in feedback memory
+  `feedback_ibc_supervisor_startup_gap.md` for nine months before this fix.
+- **Why the existing supervisor doesn't catch it**: the 3-tier IBC
+  escalation ladder (state-tracker → soft RESTART → hard-kill) only runs
+  when `_ib_executor is not None` — it lives inside the supervisor block
+  that checks `self._ib_executor.ensure_connected()`. When the executor
+  itself was never created, there is no object to call `ensure_connected`
+  on, and the entire ladder is dead code on that code path.
+- **Fix (v3.140.0)**: `PaperTraderV4._maybe_retry_ib_init(in_reset_window)`
+  runs from `run_cycle` every cycle. It increments `_cycles_since_ib_retry`
+  and, after `_ib_retry_interval_cycles` (default 10 ≈ 10 min on 60 s
+  scans), calls `_init_ib_connection()` again. Resets counters on success
+  and emits a Telegram "IB RECONNECTED (cold-start retry succeeded after
+  X min)". Skipped during the 06:55-07:20 UTC IBKR reset window for the
+  same reason the runtime supervisor skips it.
+- **Rule (one-shot init for a stateful resource is always wrong)**: any
+  resource that can fail to initialize *and* whose continued absence
+  silently degrades the daemon's behaviour must have a periodic retry
+  loop, not a single boot attempt with a "good luck" log line. The boot
+  attempt is an optimisation, not a contract.
+- **Rule (observability ≠ recovery)**: enriching the "abandoned" log
+  line with `probe_summary()` (also in v3.140.0) tells you *why* the
+  boot init failed, but the daemon still trades paper-only forever
+  without the retry loop. Diagnostic clarity and self-healing are
+  independent properties — implementing one does not satisfy the other.
+- **Test**: 17 tests in `tests/test_system_probe.py` cover the probe
+  itself; the retry behaviour is exercised by leaving the bot running
+  without TWS, then starting TWS and confirming reconnect within ~10
+  min via the new Telegram notification + heartbeat
+  `ib_executor.disabled_since` going `null`.
+- **Detection**: heartbeat field `ib_executor.disabled_since` non-null
+  for >15 min while `ib_configured=true` indicates the retry path is
+  not working. Bot log search for `IB executor disabled for N min —
+  retrying init` confirms the retry counter is firing.
+
 ## 216. State-Tracking Invariants Must Exclude Non-Event-Sourced Portfolios (PR TBD, v3.138.1 — 2026-05-15)
 
 - **Pattern**: A reconciliation invariant of the form

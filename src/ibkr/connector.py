@@ -1167,14 +1167,34 @@ class IBKRConnector:
             self._needs_reconnect = True
             # 1101 = data lost (must re-verify orders), 1100/504 = assume data lost
             self._data_lost_on_reconnect = errorCode in (1101, 504)
-            # Bug #66: Track last 1100 time for cooldown enforcement
+            # Bug #66: Track last 1100 time for cooldown enforcement.
+            # Rate-limit the diagnostic probe to once per 30 s so a
+            # 1100 burst (seen 7x in 31 min on 2026-05-18 06:25-06:56)
+            # doesn't generate 7 redundant process scans.
+            probe_diagnostic = ""
             if errorCode == 1100:
-                self._last_error_1100_time = time.time()
+                now = time.time()
+                if now - self._last_error_1100_time > 30.0:
+                    try:
+                        from src.utils.system_probe import (
+                            categorize_failure,
+                            probe_summary,
+                        )
+
+                        probe_diagnostic = (
+                            f" probe=[category={categorize_failure(self.host, self.port)} "
+                            f"{probe_summary(self.host, self.port)}]"
+                        )
+                    except Exception:
+                        # Probe must never break the error path.
+                        logger.debug("Error 1100 probe failed", exc_info=True)
+                self._last_error_1100_time = now
             logger.error(
                 "Critical error %d detected — deferred reconnect "
-                "flag set (data_lost=%s, will reconnect on next ensure_connected())",
+                "flag set (data_lost=%s, will reconnect on next ensure_connected())%s",
                 errorCode,
                 self._data_lost_on_reconnect,
+                probe_diagnostic,
             )
 
         if self.on_error_callback:

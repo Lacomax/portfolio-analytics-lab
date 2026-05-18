@@ -389,6 +389,16 @@ def _connect_ib_with_backoff(
         (connector_or_None, attempts_made, elapsed_seconds).
     """
     from src.ibkr.connector import IBKRConnector
+    from src.utils.system_probe import categorize_failure, probe_summary
+
+    # Pre-flight probe: surface the system state that the connect call
+    # would otherwise hide. A "ConnectionRefusedError" with no further
+    # context is ambiguous (TWS dead? port firewalled? network down?);
+    # the probe answers the "what is broken" question up front so the
+    # log carries that into incident triage. See feedback memory
+    # `feedback_ibc_supervisor_startup_gap.md` for the 2026-05-15
+    # ~7h outage this addresses.
+    logger.info("IB pre-connect probe: %s", probe_summary(host, port))
 
     sleep = sleep_fn if sleep_fn is not None else time.sleep
     elapsed = 0
@@ -415,10 +425,17 @@ def _connect_ib_with_backoff(
         )
         sleep(backoff)
         elapsed += backoff
+    # Post-failure diagnostic: re-probe so the "abandoned" log line
+    # captures the exact end state. ``categorize_failure`` boils the
+    # state into one of PROCESS_CRASH / API_NOT_READY / UPLINK_LOSS /
+    # OK / UNKNOWN — grep-friendly for incident review.
     logger.warning(
-        "IB connection failed after %d attempts in %ds -- IB executor disabled for this session",
+        "IB connection ABANDONED after %d attempts (%ds). category=%s state=%s — "
+        "_ib_executor will be None until cold-start retry or daemon restart",
         attempt,
         elapsed,
+        categorize_failure(host, port),
+        probe_summary(host, port),
     )
     return None, attempt, elapsed
 
@@ -668,6 +685,38 @@ class PaperTraderV4:
         if self._db is not None:
             self._reconcile_startup()
 
+        # Cold-start retry — closes the gap documented in feedback memory
+        # `feedback_ibc_supervisor_startup_gap.md`. When `_init_ib_connection`
+        # exhausts its 10-min budget at boot (TWS not up yet, network down,
+        # API still warming) the daemon would otherwise stay paper-only
+        # FOREVER until human restart. We retry every
+        # `_ib_retry_interval_s` wall-clock seconds so a temporary
+        # boot-time problem heals itself in ~5 min regardless of how
+        # slow the scan cycle currently is (cycle 1 post-restart can
+        # take >10 min on a cold cache — the original cycle-count
+        # threshold made that case worst-case ~30 min to recover).
+        self._ib_retry_interval_s: float = 300.0
+        self._last_ib_retry_attempt_ts: float = time.time()
+        # Track first retry time so the warning log makes the impact
+        # ("still disabled, X minutes elapsed") visible to incident triage.
+        self._ib_disabled_since_ts: float | None = None
+        if self._ib_executor is None and _should_init_ib(self.config, list(self.portfolios.keys())):
+            self._ib_disabled_since_ts = time.time()
+
+        # IB disconnect history (UTC unix timestamps) — fed by run_cycle
+        # transitions. Used by `_write_heartbeat` to surface a 24h
+        # disconnect count + last event so Telegram /status and the
+        # dashboard can show the stability trend without parsing logs.
+        # Sliding 24h window: anything older is discarded at write time.
+        self._ib_disconnect_history: list[float] = []
+        self._ib_last_disconnect_ts: float | None = None
+        self._ib_last_reconnect_ts: float | None = None
+        # Cumulative downtime seconds today (UTC day). Reset on day rollover
+        # so /status can show "down 12 min today" rather than the lifetime
+        # value which is meaningless for daily review.
+        self._ib_downtime_today_s: float = 0.0
+        self._ib_downtime_day: str | None = None
+
     def _init_ib_connection(self) -> None:
         """Initialize IB connection for portfolios with executor: both/ib.
 
@@ -837,6 +886,75 @@ class PaperTraderV4:
         except Exception as e:
             self._logger.error("Failed to init IB executor: %s", e, exc_info=True)
             self._ib_executor = None
+
+    def _maybe_retry_ib_init(self, in_reset_window: bool) -> None:
+        """Periodic cold-start retry for ``_init_ib_connection``.
+
+        Called from ``run_cycle`` every cycle. When the boot-time
+        ``_init_ib_connection`` exhausted its budget (TWS not running
+        yet, network glitch, etc.) the daemon would otherwise stay
+        paper-only forever — see ``feedback_ibc_supervisor_startup_gap``.
+        This method retries every ``_ib_retry_interval_s`` wall-clock
+        seconds until success.
+
+        Wall-clock — not cycle count — because cycle 1 post-restart
+        regularly takes 10+ min with cold caches (full universe scan,
+        sector regime fetch, correlation pre-fetch). A cycle-count
+        threshold of 10 made the worst case ~30 min to first retry;
+        a 5-min wall-clock floor is bounded regardless.
+
+        Skipped when ``in_reset_window`` is True (IBKR auth-server reset
+        06:55-07:20 UTC) to avoid triggering the "Unrecognized Username
+        or Password" wedge from issue #345. Also skipped when the
+        config no longer requests IB execution (operator disabled it
+        after boot via Telegram or config reload).
+        """
+        if self._ib_executor is not None:
+            # Healthy — clear the disabled marker so the heartbeat
+            # stops reporting a cold-start gap. The retry-timestamp
+            # stays untouched (irrelevant once executor exists).
+            self._ib_disabled_since_ts = None
+            return
+        if in_reset_window:
+            return
+        if not _should_init_ib(self.config, list(self.portfolios.keys())):
+            return
+        now = time.time()
+        if now - self._last_ib_retry_attempt_ts < self._ib_retry_interval_s:
+            return
+
+        from src.utils.system_probe import categorize_failure, probe_summary
+
+        disabled_minutes = (
+            int((now - self._ib_disabled_since_ts) / 60.0)
+            if self._ib_disabled_since_ts is not None
+            else 0
+        )
+        category = categorize_failure(self.config.ib_executor_host, self.config.ib_executor_port)
+        self._logger.warning(
+            "IB executor disabled for %d min — retrying init (category=%s, %s)",
+            disabled_minutes,
+            category,
+            probe_summary(self.config.ib_executor_host, self.config.ib_executor_port),
+        )
+        # Stamp the attempt BEFORE running init so a partial / slow
+        # _connect_ib_with_backoff doesn't lock us out of the next
+        # retry slot. ``_init_ib_connection`` itself can take up to
+        # 10 min (its own internal budget).
+        self._last_ib_retry_attempt_ts = now
+        self._init_ib_connection()
+        if self._ib_executor is not None:
+            self._logger.info(
+                "IB executor recovered via cold-start retry (after %d min)", disabled_minutes
+            )
+            self.telegram.send(
+                f"<b>IB RECONNECTED</b>\n\nCold-start retry succeeded after {disabled_minutes} min."
+            )
+            self._ib_disabled_since_ts = None
+            # Reset the notification baseline so the supervisor block
+            # doesn't immediately fire a phantom DISCONNECTED on the
+            # next cycle (state-tracker still holds the boot baseline).
+            self._ib_last_notified_state = "connected"
 
     def _load_validated_symbols(self) -> dict[str, str]:
         """Load validated symbols with their timeframes (crypto excluded)."""
@@ -1070,6 +1188,69 @@ class PaperTraderV4:
             details=details,
         )
 
+    def _compute_ib_metrics(self) -> dict[str, Any]:
+        """Snapshot IB connection metrics for the enriched heartbeat.
+
+        Maintains the 24h sliding window of disconnect timestamps and a
+        per-UTC-day downtime counter so the dashboard can show
+        "disconnects today" / "downtime today" trends without parsing
+        logs. The cheapest part of the snapshot (system probe) is
+        skipped if psutil is unavailable so the heartbeat never breaks.
+
+        Returns a dict that is merged into ``data["ib_executor"]`` by
+        ``StateManager.write_heartbeat``. ``None`` fields render as
+        JSON ``null`` (consumers must treat absence as "no event yet"
+        rather than "0").
+        """
+        now_ts = time.time()
+        cutoff_24h = now_ts - 86_400.0
+        # Trim the sliding window in place — bounded by ~hundreds of
+        # entries even on a pathologically flapping day.
+        self._ib_disconnect_history = [ts for ts in self._ib_disconnect_history if ts >= cutoff_24h]
+        # Day-rollover guard: reset the downtime counter at UTC midnight
+        # so /status reflects today's stability, not lifetime drift.
+        today_utc = datetime.now(tz=UTC).strftime("%Y-%m-%d")
+        if self._ib_downtime_day != today_utc:
+            self._ib_downtime_today_s = 0.0
+            self._ib_downtime_day = today_utc
+
+        last_disc_iso: str | None = None
+        if self._ib_last_disconnect_ts is not None:
+            last_disc_iso = datetime.fromtimestamp(self._ib_last_disconnect_ts, tz=UTC).isoformat()
+        last_reco_iso: str | None = None
+        if self._ib_last_reconnect_ts is not None:
+            last_reco_iso = datetime.fromtimestamp(self._ib_last_reconnect_ts, tz=UTC).isoformat()
+        disabled_since_iso: str | None = None
+        if self._ib_disabled_since_ts is not None and self._ib_executor is None:
+            disabled_since_iso = datetime.fromtimestamp(
+                self._ib_disabled_since_ts, tz=UTC
+            ).isoformat()
+
+        # Probe is cheap (~1 ms on the local socket + a single
+        # psutil pass) but defensively guarded — heartbeat write must
+        # never fail because the probe had a bad day.
+        tws_pid: int | None = None
+        port_open: bool | None = None
+        try:
+            from src.utils.system_probe import probe_full
+
+            probe = probe_full(self.config.ib_executor_host, self.config.ib_executor_port)
+            tws_pid = probe.tws_pid
+            port_open = probe.port_open
+        except Exception:
+            self._logger.debug("IB heartbeat probe failed", exc_info=True)
+
+        return {
+            "last_disconnect_at": last_disc_iso,
+            "last_reconnect_at": last_reco_iso,
+            "disconnects_24h": len(self._ib_disconnect_history),
+            "downtime_today_s": round(self._ib_downtime_today_s, 1),
+            "tws_process_alive": tws_pid is not None,
+            "tws_pid": tws_pid,
+            "port_open": port_open,
+            "disabled_since": disabled_since_iso,
+        }
+
     def _write_heartbeat(self, status: str) -> None:
         """Write heartbeat file - delegates to StateManager."""
         self._state_manager.write_heartbeat(
@@ -1077,6 +1258,7 @@ class PaperTraderV4:
             portfolios=self.portfolios,
             ib_executor=self._ib_executor,
             ib_configured=self._ib_configured,
+            ib_metrics=self._compute_ib_metrics(),
         )
 
     def scan_for_signals(self) -> list[dict[str, Any]]:
@@ -1514,9 +1696,51 @@ class PaperTraderV4:
                         currently_usable=currently_usable,
                     )
                     if transition == "disconnected":
+                        # Record the event in the 24h sliding history that
+                        # feeds the enriched heartbeat. The reconnect arm
+                        # (below) consumes ``_ib_last_disconnect_ts`` to
+                        # compute the outage duration and accumulate
+                        # downtime — keep both timestamps in sync.
+                        now_ts = time.time()
+                        self._ib_disconnect_history.append(now_ts)
+                        self._ib_last_disconnect_ts = now_ts
                         self._logger.warning(
                             "IB disconnected — entries will be paper-only this cycle"
                         )
+                        # Pull TWS launcher + IBC log tails into the bot
+                        # log so the cause of the disconnect (TWS crash,
+                        # IBC RESTART, stuck auth dialog) is captured at
+                        # the moment of detection. Runs out here (not in
+                        # the connector's _on_disconnected callback) so
+                        # file I/O can't block ib_async's event loop.
+                        try:
+                            from src.utils.system_probe import (
+                                categorize_failure,
+                                probe_summary,
+                            )
+                            from src.utils.tws_log_reader import (
+                                format_disconnect_context,
+                            )
+
+                            self._logger.info(
+                                "IB disconnect probe: category=%s %s",
+                                categorize_failure(
+                                    self.config.ib_executor_host,
+                                    self.config.ib_executor_port,
+                                ),
+                                probe_summary(
+                                    self.config.ib_executor_host,
+                                    self.config.ib_executor_port,
+                                ),
+                            )
+                            self._logger.info(
+                                "TWS/IBC log tail at disconnect:\n%s",
+                                format_disconnect_context(max_lines=10),
+                            )
+                        except Exception:
+                            # Diagnostic scrape must never break the
+                            # disconnect path itself.
+                            self._logger.debug("Disconnect diagnostic scrape failed", exc_info=True)
                         self.telegram.send(
                             "<b>IB DISCONNECTED</b>\n\n"
                             "Entries will be paper-only until reconnected.\n"
@@ -1524,7 +1748,19 @@ class PaperTraderV4:
                         )
                         self._ib_last_notified_state = "disconnected"
                     elif transition == "reconnected":
-                        self._logger.info("IB reconnected successfully")
+                        # Accumulate downtime for the daily counter. The
+                        # day rollover guard inside the heartbeat write
+                        # resets `_ib_downtime_today_s` at UTC midnight.
+                        now_ts = time.time()
+                        if self._ib_last_disconnect_ts is not None:
+                            outage_s = now_ts - self._ib_last_disconnect_ts
+                            self._ib_downtime_today_s += max(0.0, outage_s)
+                            self._logger.info(
+                                "IB reconnected successfully (outage=%ds)", int(outage_s)
+                            )
+                        else:
+                            self._logger.info("IB reconnected successfully")
+                        self._ib_last_reconnect_ts = now_ts
                         self.telegram.send("<b>IB RECONNECTED</b>")
                         self._ib_last_notified_state = "connected"
                         # On any reconnect, reset the escalation ladder —
@@ -1540,6 +1776,14 @@ class PaperTraderV4:
                 # wedges (IbcAlpha/IBC #345 — "Unrecognized Username or
                 # Password" dialog where CommandServer becomes unresponsive).
                 self._maybe_hard_kill_ibc()
+
+            # Cold-start retry: if `_init_ib_connection` failed at boot
+            # and `_ib_executor is None`, retry every
+            # `_ib_retry_interval_s` wall-clock seconds so a transient
+            # boot-time problem doesn't leave the daemon paper-only
+            # forever. Runs independently of the supervisor block
+            # above (which is only reachable when an executor exists).
+            self._maybe_retry_ib_init(in_reset_window)
 
             # Update regime periodically
             now = datetime.now(tz=UTC)

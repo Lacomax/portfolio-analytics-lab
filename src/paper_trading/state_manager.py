@@ -1466,8 +1466,18 @@ class StateManager:
         portfolios: dict[str, Portfolio],
         ib_executor: Any = None,
         ib_configured: bool = False,
+        ib_metrics: dict[str, Any] | None = None,
     ) -> None:
-        """Write heartbeat file."""
+        """Write heartbeat file.
+
+        ``ib_metrics`` (optional) is merged into the ``ib_executor`` block
+        when present. Expected keys (from
+        ``PaperTraderV4._compute_ib_metrics``): ``last_disconnect_at``,
+        ``last_reconnect_at``, ``disconnects_24h``, ``downtime_today_s``,
+        ``tws_process_alive``, ``tws_pid``, ``port_open``,
+        ``disabled_since``. Any subset is accepted — missing keys just
+        don't appear in the heartbeat.
+        """
         try:
             data: dict[str, object] = {
                 "daemon": "paper_trader_v4",
@@ -1506,12 +1516,20 @@ class StateManager:
                     self._logger.debug(
                         "Failed to fetch IB account summary for heartbeat", exc_info=True
                     )
-                data["ib_executor"] = {
+                ib_block: dict[str, object] = {
                     "connected": ib_executor.is_connected,
                     "dry_run": getattr(ib_executor, "_dry_run", False),
                     "positions": ib_positions,
                     "account": ib_account,
                 }
+                if ib_metrics:
+                    # Merge diagnostic metrics (disconnect history,
+                    # downtime today, TWS process probe). Keys land at
+                    # the same level as ``connected`` so dashboard and
+                    # Telegram consumers can read them with a single
+                    # ``ib_executor.*`` lookup.
+                    ib_block.update(ib_metrics)
+                data["ib_executor"] = ib_block
             elif ib_configured:
                 # IB configured but connection failed — preserve last-known
                 # positions/account from previous heartbeat so Telegram/Dashboard
@@ -1530,12 +1548,19 @@ class StateManager:
                     self._logger.debug(
                         "Could not read previous heartbeat for IB data", exc_info=True
                     )
-                data["ib_executor"] = {
+                ib_block_fallback: dict[str, object] = {
                     "connected": False,
                     "dry_run": False,
                     "positions": prev_positions,
                     "account": prev_account,
                 }
+                if ib_metrics:
+                    # Even when the executor is down, the metrics block
+                    # carries the *why* (tws_pid=None ⇒ TWS crashed,
+                    # disabled_since=... ⇒ cold-start gap in progress)
+                    # which is exactly what /status needs to surface.
+                    ib_block_fallback.update(ib_metrics)
+                data["ib_executor"] = ib_block_fallback
             from src.utils.heartbeats import write_heartbeat
 
             write_heartbeat("paper_v4", data)
