@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.6 — feat: IB chart walks $10K through real trade pnls — 2026-05-18
+
+Operator pushed back on v3.140.5: "la shape no es la correcta! sale
+de 13k! cuando hago en telegram /trades IB veo casi todos los trades
+de IB, porque no usas esos datos?". Fair point: the CARVER shape
+proxy used CARVER snapshots, not IB's own trades. With 89 IB trades
+in the history this is data we own end-to-end and should drive the
+curve directly.
+
+Rewrite: ``equity_history`` for IB now walks forward from $10K
+through IB trades sorted by exit_time, summing ``pnl − fees`` at
+each exit. Today's endpoint folds current open unrealized (FX-
+converted) so the curve last point equals the card equity. IB now
+sits in the same $10K-anchored value range as the paper portfolios
+and the shape reflects the real trade-by-trade evolution.
+
+Card lens swap: ``initial_capital`` reverts to $10K and
+``equity`` becomes paper-equivalent (``$10K + total_realized_net +
+today_unrealized``). The real broker NLV is preserved on a new
+``broker_nlv`` field for callers that need the broker-side number.
+
+Bug fixed in the same change: the legacy ``if ib_real_split and
+not ib_history: … else: <CARVER fallback>`` structure ran the
+CARVER fallback even when the v3.140.6 walk had already populated
+``ib_history`` (``not ib_history`` was False so the ``else``
+branch fired). Replaced with a clean ``if ib_history: pass``
+guard.
+
+Validation: IB curve range $10,000 (23-Apr anchor) → $9,418
+(today), 91 points (1 anchor + 89 trades + 1 today endpoint).
+Card equity $9,418 matches the curve endpoint. CARVER comparison
+shows IB consistently below ~$1,400 — that's the real broker fills/
+commissions divergence vs paper estimator.
+
 ## v3.140.5 — fix: IB pre-cutover curve uses CARVER shape proxy — 2026-05-18
 
 The v3.140.4 trades-only walk-back gave the dashboard 79 points of IB

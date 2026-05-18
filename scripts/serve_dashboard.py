@@ -716,27 +716,30 @@ def build_api_data_response(
         else:
             ib_equity = 10_000 + ib_net_pnl  # last-resort synthetic
 
-        # Baseline NLV — first observed broker NLV, persisted by
-        # ``src/utils/ib_baseline.py`` and surfaced on the heartbeat as
-        # ``ib_executor.baseline_nlv``. Mirrors the ``/status`` fix from
-        # v3.140.1: without it, the dashboard computes IB P&L as
-        # ``net_pnl - 10_000`` and shows phantom losses like
-        # ``-$836 (-8.37%)`` when the IB account is materially flat
-        # (NLV $12,810 vs baseline $12,820 → real Tot ≈ -$10). Falls
-        # back to $10K and the paper-style formula when baseline has
-        # not been captured yet.
-        ib_baseline_nlv = float(ib_hb.raw_ib_executor.get("baseline_nlv") or 0.0)
-        if ib_baseline_nlv > 0 and ib_account_net_liq > 0:
-            ib_initial = ib_baseline_nlv
-            ib_display_pnl = ib_equity - ib_baseline_nlv
-        else:
-            ib_initial = 10_000.0
-            ib_display_pnl = ib_net_pnl
+        # v3.140.6: chart and card now both use the **paper-equivalent**
+        # lens (start at $10K, walk through trade P&L) so IB sits in the
+        # same value range as the other portfolios and the curve uses
+        # only data the bot owns end-to-end (the 89 IB trades). The
+        # broker NLV (``ib_account_net_liq``) is preserved as a
+        # separate field for callers that need the raw account value,
+        # but it no longer drives card/chart display.
+        #
+        # Trade-off vs v3.140.5: lost the "real broker reality" lens in
+        # the card, but the chart now shows the strategy's evolution
+        # (which is what the operator wanted — "parecido a CARVER" with
+        # divergence from real fills). The implicit funding gap between
+        # paper-equivalent equity and broker NLV is ``ib_account_net_liq -
+        # (10_000 + ib_net_pnl)`` ≈ $3K of broker funding above what the
+        # strategy made.
+        ib_paper_equiv_equity = 10_000.0 + ib_net_pnl
+        ib_initial = 10_000.0
+        ib_display_pnl = ib_net_pnl
 
         portfolios["ib_live"] = {
             "name": "IB LIVE",
             "initial_capital": ib_initial,
-            "equity": ib_equity,
+            "equity": ib_paper_equiv_equity,
+            "broker_nlv": ib_equity,  # NEW: real broker NLV, informational
             "cash": 10_000
             + ib_realized
             - ib_commissions
@@ -757,38 +760,29 @@ def build_api_data_response(
             "consecutive_losses": _count_consecutive_losses(ib_trades),
             "cooling_until": None,
             "loss_times": [],
-            "peak_equity": ib_equity,
-            "day_start_equity": ib_equity,
+            "peak_equity": ib_paper_equiv_equity,
+            "day_start_equity": ib_paper_equiv_equity,
             "day_start_date": "",
             "position_details": ib_positions,
             "trades_history": ib_trades,
         }
 
-        # IB equity_history: CARVER snapshots scaled by linear divergence
-        # to today's IB-vs-CARVER delta.
+        # IB equity_history (v3.140.6 — operator-requested rewrite):
+        # walk forward from $10K through the 89 IB trades sorted by
+        # exit_time. Today's endpoint = $10K + total_realized +
+        # current_unrealized_USD so the chart's last point equals the
+        # card's ``equity`` field. This gives IB the same baseline as
+        # the paper portfolios (CON/HYB/SMT/CVR/MAX all start at $10K)
+        # so the curve sits in the same visual range — operator's
+        # original request: "porque no usas esos datos? veo casi todos
+        # los trades en /trades IB".
         #
-        # IB Live is the IB-execution side of CARVER. Day-to-day, IB tracks
-        # CARVER closely but accumulates divergence from real-fill slippage,
-        # IB-vs-paper commission delta, and partial-fill effects. Today's
-        # divergence: live CARVER ($11,200) vs live IB ($8,881) ≈ $2.3K.
-        #
-        # PR #72 made IB == CARVER (no divergence) — operator correctly
-        # noted that's unrealistic. PR #71 used a pure IB walk — produced
-        # phantom pre-cutover drops + a too-large endpoint gap. This
-        # compromise: distribute today's total IB-vs-CARVER delta
-        # linearly over the snapshot window so curves track closely with
-        # a growing gap, ending at the actual live IB equity. Cutover-day
-        # IB anchor matches CARVER (no divergence accumulated yet); each
-        # subsequent day diverges by a fraction of the total. The live
-        # equity field is left as the real IB-side calculation so the IB
-        # card header shows the true number.
-        # Prefer real IB_LIVE snapshots (written by state_manager when
-        # ib_executor is active). When they exist, use them directly for
-        # both the total walk AND the closed walk (closed = equity − unrealized
-        # at each snapshot date — no $10K anchor required). Otherwise fall
-        # back to the synthetic scaled-CARVER curve below (legacy path until
-        # snapshots accumulate post-deploy).
-        ib_real_split: list[tuple[str, float, float, float]] = []
+        # Caveat documented in the v3.140.6 CHANGELOG: this curve is
+        # paper-equivalent strategy P&L, not real broker NLV history.
+        # Broker NLV (with funding, dividends, FX gains, interest) is
+        # exported on the ``broker_nlv`` field for callers that need
+        # the broker-side reality.
+        ib_real_split: list[tuple[str, float, float, float]] = []  # unused in v3.140.6
         if trading_db is not None:
             try:
                 ib_real_split = list(
@@ -800,7 +794,77 @@ def build_api_data_response(
         ib_history: list[dict[str, Any]] = []
         ib_closed_history_from_snapshots: list[dict[str, Any]] | None = None
 
-        if ib_real_split:
+        # v3.140.6: walk forward from $10K through IB trades. Step
+        # function at each exit date. Last anchor point at today
+        # combines closed P&L + current open unrealized so the curve
+        # endpoint equals ``ib_paper_equiv_equity`` (the card value).
+        from datetime import date as _date
+        from datetime import timedelta as _td
+
+        parsed_exits: list[tuple[str, float]] = []
+        for t in ib_trades:
+            x_raw = t.get("exit_time") or ""
+            if not x_raw:
+                continue
+            try:
+                xd = _date.fromisoformat(x_raw[:10])
+            except (ValueError, TypeError):
+                continue
+            pnl_net = _n(t.get("pnl"), 0) - _ib_trade_fees(t)
+            parsed_exits.append((xd.isoformat(), pnl_net))
+        parsed_exits.sort(key=lambda x: x[0])
+
+        if parsed_exits:
+            # Anchor: $10K on the day before the earliest exit so the
+            # curve has a flat lead-in instead of jumping at the first
+            # trade.
+            first_exit_date = _date.fromisoformat(parsed_exits[0][0])
+            anchor_iso = (first_exit_date - _td(days=1)).isoformat()
+            ib_history.append({"date": anchor_iso, "equity": round(ib_initial, 2)})
+            ib_closed_history_from_snapshots = [
+                {"date": anchor_iso, "equity": round(ib_initial, 2)}
+            ]
+            running_eq = ib_initial
+            for d_iso, pnl_net in parsed_exits:
+                running_eq += pnl_net
+                # Multiple exits on the same date: the eqByDate map in
+                # app.js will keep the last write, which is the running
+                # equity after all that day's trades — correct.
+                ib_history.append({"date": d_iso, "equity": round(running_eq, 2)})
+                ib_closed_history_from_snapshots.append(
+                    {"date": d_iso, "equity": round(running_eq, 2)}
+                )
+            # Today's endpoint folds current open unrealized into the
+            # total curve. Closed series intentionally NOT bumped (no
+            # new realizations since last exit).
+            from datetime import datetime as _dt
+
+            today_iso = _dt.now(tz=UTC).date().isoformat()
+            today_unrealized = sum(
+                _n(p.get("unrealized_pnl"), 0) * _n(p.get("fx_rate"), 1.0) for p in ib_positions_raw
+            )
+            ib_history.append(
+                {"date": today_iso, "equity": round(running_eq + today_unrealized, 2)}
+            )
+            # Update card peak/day_start to live paper-equiv equity.
+            portfolios["ib_live"]["equity"] = round(running_eq + today_unrealized, 2)
+            portfolios["ib_live"]["peak_equity"] = max(pt["equity"] for pt in ib_history)
+            portfolios["ib_live"]["total_pnl"] = round(
+                portfolios["ib_live"]["equity"] - ib_initial, 2
+            )
+            portfolios["ib_live"]["pnl_pct"] = round(
+                portfolios["ib_live"]["total_pnl"] / ib_initial * 100, 4
+            )
+
+        # Old if/else block below preserved for the closed-series
+        # fallback path. The total ``ib_history`` is already populated
+        # above by the v3.140.6 walk; this whole block runs only when
+        # the walk produced nothing (very early bootstrap state with no
+        # trade exits yet).
+        if ib_history:
+            # Walk already populated everything; skip the old paths.
+            pass
+        elif ib_real_split:
             # Real IB walk: emit total and closed series both from snapshots.
             from datetime import date as _date
             from datetime import timedelta as _td
