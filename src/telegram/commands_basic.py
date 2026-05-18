@@ -480,7 +480,12 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         # broker NLV stays exposed via the ``ib_account`` lookups
         # below (Cash IB still derives from broker maintenance margin).
         carver_stats = stats.get("CVR", {})
-        carver_total_pnl = float(carver_stats.get("total_pnl") or 0.0)
+        # NB: ``_calc_portfolio_stats`` returns the key ``total``, NOT
+        # ``total_pnl``. Reading the wrong key here was the root cause
+        # of the v3.140.8 first-run discrepancy where ``IB_Tot`` came
+        # out as ``-cum_fee_delta - cum_missed_pnl`` (carver_total_pnl
+        # silently degenerated to 0).
+        carver_total_pnl = float(carver_stats.get("total") or 0.0)
         carver_trades = carver.get("trades_history", []) if carver else []
 
         # Cumulative execution-cost offsets vs CARVER's snapshot path.

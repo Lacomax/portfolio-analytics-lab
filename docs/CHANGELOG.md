@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.9 — fix: typo in v3.140.8 — read CARVER Tot from "total" key — 2026-05-18
+
+The v3.140.8 patch read ``stats["CVR"].get("total_pnl")`` but
+``_calc_portfolio_stats`` actually returns the key ``"total"`` (no
+``_pnl`` suffix — see ``telegram_daemon.py:790``). Result:
+``carver_total_pnl`` silently degenerated to 0.0 and the IB column
+showed ``IB_Tot = -cum_fee_delta - cum_missed_pnl ≈ -$144`` instead
+of the intended ``$849 - $273 + $128 ≈ +$704``.
+
+The breakdown ``Real + Unrl - Fees = Tot`` still summed correctly
+(the derived realized adjusted to match the wrong Tot) so the bug
+hid from the breakdown integrity check. Caught by comparing /status
+Tot vs dashboard Tot — they should match but didn't.
+
+Fix: 1-character change ``"total_pnl"`` → ``"total"``. Now
+``/status`` IB column matches the dashboard exactly:
+
+  Eq IB  ≈ $10,699 (matches dashboard)
+  Tot IB ≈ +$699 / +6.99%
+  Real + Unrl - Fees = Tot ✓ (breakdown still sums)
+
 ## v3.140.8 — fix: align Telegram /status IB column with dashboard — 2026-05-18
 
 After v3.140.7 the dashboard IB curve matched CARVER's shape with
