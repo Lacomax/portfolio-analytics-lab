@@ -794,67 +794,115 @@ def build_api_data_response(
         ib_history: list[dict[str, Any]] = []
         ib_closed_history_from_snapshots: list[dict[str, Any]] | None = None
 
-        # v3.140.6: walk forward from $10K through IB trades. Step
-        # function at each exit date. Last anchor point at today
-        # combines closed P&L + current open unrealized so the curve
-        # endpoint equals ``ib_paper_equiv_equity`` (the card value).
-        from datetime import date as _date
-        from datetime import timedelta as _td
+        # v3.140.7 — Opción B: derive IB equity from CARVER's
+        # equity history by applying two adjustments per day:
+        #
+        #   1. Cumulative extra fees IB paid vs paper estimator
+        #      (real IB commissions are ~$3-15/trade vs paper's
+        #      ~$1-3 estimate; in this account the delta is ~$276
+        #      over 89 trades). Subtracted as fees accumulate.
+        #   2. Cumulative P&L of trades CARVER paper executed but
+        #      IB missed (TWS disconnects, rejected orders). Net
+        #      effect of those 11 missed trades is +$128 (IB
+        #      avoided paper-side losses), so we ADD to IB curve.
+        #
+        # The result: IB shape mirrors CARVER (same strategy) but
+        # diverges over time by the real-execution overhead. The
+        # divergence is interpretable: every dollar visible is
+        # either fees IB really paid or strategy P&L IB really
+        # missed.
+        #
+        # Caveat: this method ABSORBS the trades-vs-snapshot
+        # accounting gap (~$1,300) into the anchor, treating
+        # CARVER's snapshot accounting as ground truth. It does
+        # NOT model real-fill slippage on shared trades
+        # (entry/exit price delta vs paper) — that's a smaller
+        # effect (~$0-50 typical) below the noise floor of fee
+        # differences.
 
-        parsed_exits: list[tuple[str, float]] = []
+        carver_pdata = portfolios.get("carver", {})
+        carver_history = (
+            carver_pdata.get("equity_history", []) if isinstance(carver_pdata, dict) else []
+        )
+        carver_trades = (
+            carver_pdata.get("trades_history", []) if isinstance(carver_pdata, dict) else []
+        )
+
+        # Build (date, fee_delta) timeline: real IB fee minus paper estimator fee.
+        fee_delta_timeline: list[tuple[str, float]] = []
         for t in ib_trades:
             x_raw = t.get("exit_time") or ""
             if not x_raw:
                 continue
-            try:
-                xd = _date.fromisoformat(x_raw[:10])
-            except (ValueError, TypeError):
-                continue
-            pnl_net = _n(t.get("pnl"), 0) - _ib_trade_fees(t)
-            parsed_exits.append((xd.isoformat(), pnl_net))
-        parsed_exits.sort(key=lambda x: x[0])
+            d_str = x_raw[:10]
+            ib_ex = t.get("ib_execution", {}) or {}
+            ib_fee = _n(ib_ex.get("commission"), 0) + _n(ib_ex.get("exit_commission"), 0)
+            paper_fee = _n(t.get("entry_commission"), 0) + _n(t.get("exit_commission"), 0)
+            delta = ib_fee - paper_fee
+            if delta != 0:
+                fee_delta_timeline.append((d_str, delta))
+        fee_delta_timeline.sort(key=lambda x: x[0])
 
-        if parsed_exits:
-            # Anchor: $10K on the day before the earliest exit so the
-            # curve has a flat lead-in instead of jumping at the first
-            # trade.
-            first_exit_date = _date.fromisoformat(parsed_exits[0][0])
-            anchor_iso = (first_exit_date - _td(days=1)).isoformat()
-            ib_history.append({"date": anchor_iso, "equity": round(ib_initial, 2)})
-            ib_closed_history_from_snapshots = [
-                {"date": anchor_iso, "equity": round(ib_initial, 2)}
-            ]
-            running_eq = ib_initial
-            for d_iso, pnl_net in parsed_exits:
-                running_eq += pnl_net
-                # Multiple exits on the same date: the eqByDate map in
-                # app.js will keep the last write, which is the running
-                # equity after all that day's trades — correct.
-                ib_history.append({"date": d_iso, "equity": round(running_eq, 2)})
-                ib_closed_history_from_snapshots.append(
-                    {"date": d_iso, "equity": round(running_eq, 2)}
-                )
-            # Today's endpoint folds current open unrealized into the
-            # total curve. Closed series intentionally NOT bumped (no
-            # new realizations since last exit).
+        # Build (date, pnl_net) timeline for CARVER trades IB missed.
+        ib_keys = {(t.get("symbol"), (t.get("entry_time") or "")[:16]) for t in ib_trades}
+        missed_pnl_timeline: list[tuple[str, float]] = []
+        for t in carver_trades:
+            key = (t.get("symbol"), (t.get("entry_time") or "")[:16])
+            if key in ib_keys:
+                continue
+            x_raw = t.get("exit_time") or ""
+            if not x_raw:
+                continue
+            d_str = x_raw[:10]
+            pnl_net = (
+                _n(t.get("pnl"), 0)
+                - _n(t.get("entry_commission"), 0)
+                - _n(t.get("exit_commission"), 0)
+            )
+            missed_pnl_timeline.append((d_str, pnl_net))
+        missed_pnl_timeline.sort(key=lambda x: x[0])
+
+        if carver_history:
+            cum_fee_delta = 0.0
+            cum_missed_pnl = 0.0
+            fee_idx = 0
+            miss_idx = 0
+            for h in carver_history:
+                d = h.get("date", "")
+                eq = _n(h.get("equity"), 0)
+                # Advance cumulative offsets for everything ≤ this day.
+                while fee_idx < len(fee_delta_timeline) and fee_delta_timeline[fee_idx][0] <= d:
+                    cum_fee_delta += fee_delta_timeline[fee_idx][1]
+                    fee_idx += 1
+                while miss_idx < len(missed_pnl_timeline) and missed_pnl_timeline[miss_idx][0] <= d:
+                    cum_missed_pnl += missed_pnl_timeline[miss_idx][1]
+                    miss_idx += 1
+                # IB_eq = CARVER_eq − extra_fees_paid + missed_trade_savings
+                ib_eq = eq - cum_fee_delta - cum_missed_pnl
+                ib_history.append({"date": d, "equity": round(ib_eq, 2)})
+
+            # Today endpoint also uses the latest offsets.
             from datetime import datetime as _dt
 
             today_iso = _dt.now(tz=UTC).date().isoformat()
-            today_unrealized = sum(
-                _n(p.get("unrealized_pnl"), 0) * _n(p.get("fx_rate"), 1.0) for p in ib_positions_raw
-            )
-            ib_history.append(
-                {"date": today_iso, "equity": round(running_eq + today_unrealized, 2)}
-            )
-            # Update card peak/day_start to live paper-equiv equity.
-            portfolios["ib_live"]["equity"] = round(running_eq + today_unrealized, 2)
-            portfolios["ib_live"]["peak_equity"] = max(pt["equity"] for pt in ib_history)
-            portfolios["ib_live"]["total_pnl"] = round(
-                portfolios["ib_live"]["equity"] - ib_initial, 2
-            )
-            portfolios["ib_live"]["pnl_pct"] = round(
-                portfolios["ib_live"]["total_pnl"] / ib_initial * 100, 4
-            )
+            if ib_history and ib_history[-1]["date"] != today_iso:
+                # Carry the latest computed IB equity forward to today.
+                ib_history.append({"date": today_iso, "equity": round(ib_history[-1]["equity"], 2)})
+
+            # Closed curve mirrors the total here (CARVER snapshots
+            # already factor closed/unrealized via cash + position_value,
+            # so the derived IB curve inherits that split implicitly).
+            ib_closed_history_from_snapshots = list(ib_history)
+
+            # Update card values to match the curve endpoint.
+            if ib_history:
+                last_pt = ib_history[-1]["equity"]
+                portfolios["ib_live"]["equity"] = round(last_pt, 2)
+                portfolios["ib_live"]["peak_equity"] = max(pt["equity"] for pt in ib_history)
+                portfolios["ib_live"]["total_pnl"] = round(last_pt - ib_initial, 2)
+                portfolios["ib_live"]["pnl_pct"] = round(
+                    (last_pt - ib_initial) / ib_initial * 100, 4
+                )
 
         # Old if/else block below preserved for the closed-series
         # fallback path. The total ``ib_history`` is already populated

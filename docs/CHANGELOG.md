@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.7 — feat: IB curve = CARVER + execution offsets (Option B) — 2026-05-18
+
+After the v3.140.6 trade-walk shipped, the operator audit revealed
+the curve was off by ~$1,300 vs CARVER's accounting (paper Tot
+$863 vs IB walk -$582). Root cause: ``trades_history.pnl`` doesn't
+capture partial exits, tiered trailing-stop realizations, or daily
+mark-to-market on futures — all of which CARVER's snapshot accounting
+DOES capture (because it just stores ``equity = cash + position_value``
+each day). Walking trades alone is missing ~$1,300 of P&L that
+CARVER tracks through the daily snapshot mechanism.
+
+Fix: derive IB equity from CARVER's snapshot history directly,
+applying two execution-cost offsets per day:
+
+  1. **Cumulative extra fees**: ``real_IB_commission − paper_estimator``
+     per trade, summed by exit date. In this account: ~$276 over
+     89 trades.
+  2. **Cumulative missed-trade P&L**: trades CARVER executed in
+     paper but IB skipped (TWS disconnects, rejected orders). Net
+     +$128 in this account (the 11 missed trades were losers, so
+     IB came out ahead by NOT executing them).
+
+Result formula::
+
+    IB_eq(d) = CARVER_eq(d) − Σ_to_d(fee_delta) − Σ_to_d(missed_pnl)
+
+Validation today:
+``CARVER_eq=$10,841``, ``IB_eq=$10,695``, divergence = -$146 (close
+to the −$148 we predicted from real-execution overhead alone). The
+two curves now share shape (same strategy) and the visible gap
+between them is the real cost of executing CARVER in the live
+broker account.
+
+Card values updated to match the curve endpoint:
+- equity = $10,695 (paper-equivalent)
+- total_pnl = +$695, pnl_pct = +6.95%
+- broker_nlv = $12,767 (real broker NLV preserved on its own field)
+
 ## v3.140.6 — feat: IB chart walks $10K through real trade pnls — 2026-05-18
 
 Operator pushed back on v3.140.5: "la shape no es la correcta! sale
