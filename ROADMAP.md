@@ -1,15 +1,15 @@
 # Trading Bot Roadmap
 
-**Last Updated:** 2026-05-05
+**Last Updated:** 2026-05-19
 
 ---
 
-## Current State (v3.139.0)
+## Current State (v3.140.9)
 
 | Metric | Value |
 |--------|-------|
-| **Version** | v3.139.0 |
-| **Tests** | ~4,097 total (4,094 dev-loop, 7 slow-deselected) / ~130s parallel full suite. +12 in v3.139.0 (V4-DB Phase 3a-1 caller migrations + adapter tests); +12 in v3.137.1 (Error 1102 cooldown + state-tracker); +20 in v3.137.0 (IBC supervisor recovery); +29 in v3.136.0 (PRs #53-56). |
+| **Version** | v3.140.9 |
+| **Tests** | ~4,100+ total (dev-loop, 7 slow-deselected) / ~130s parallel full suite. +32 in v3.140.0 (system_probe 17 + tws_log_reader 15); +7 in v3.140.1 (`tests/test_ib_baseline.py`); +12 in v3.139.0 (V4-DB Phase 3a-1 caller migrations + adapter tests); +12 in v3.137.1 (Error 1102 cooldown + state-tracker); +20 in v3.137.0 (IBC supervisor recovery); +29 in v3.136.0 (PRs #53-56). |
 | **Type Checking** | ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0 |
 | **Pre-commit** | 12 hooks (ruff, mypy strict, pyright strict, pytest, formatting) |
 | **CI/CD** | 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75% — recalibrated from 80% in v3.133.2; single source = `pyproject.toml`) |
@@ -389,7 +389,7 @@ These items are NOT committed. They depend on v4.0.0 results and IB Live perform
 
 ---
 
-**Next Review:** End of May (May 31, 2026) — after V4-DB Phase 3a stabilization window
+**Next Review:** End of May (May 31, 2026) — after V4-DB Phase 3a stabilization window. The IB display coherence work (v3.140.0–9, IB-disconnect observability + cold-start retry + Option B equity curve + baseline_nlv anchor) closes the long-standing diagnostic gap and the "phantom Tot_IB" surface pattern; further IB tightening is tracked via Bug Prevention #217/#218 and is no longer on the roadmap.
 
 ---
 

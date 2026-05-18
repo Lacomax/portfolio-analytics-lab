@@ -1,9 +1,9 @@
 # Trading Bot Architecture
 
-**Last Updated**: 2026-05-05
+**Last Updated**: 2026-05-19
 **Architecture Grade**: A++ (verified by 18-agent audit + Deep Audit v8 + audit backlog closure v3.130.0)
-**Version**: v3.139.0
-**Tests**: 4,094+ passing (dev loop), 7 slow-deselected
+**Version**: v3.140.9
+**Tests**: 4,100+ passing (dev loop), 7 slow-deselected
 **Type Checking**: ruff 0 (28 rule groups), mypy --strict 0, pyright strict 0
 **Pre-commit**: 12 hooks | **CI/CD**: 4 jobs (ruff, mypy, pyright, pytest+coverage>=75% — recalibrated from 80% in v3.133.2; landed 75.12% on CI run 24762520697; COV-4 tracks 75 → 80 climb)
 
@@ -333,7 +333,7 @@ sys.path.insert(0, ...)  # PROHIBITED
 1. **Reliability**: FileLocks for state, circuit breakers for risk
 2. **Maintainability**: Single types, config-driven, pure core
 3. **Observability**: Decision logs, heartbeats, Telegram monitoring
-4. **Testability**: 4,094+ tests passing (dev-loop), 7 slow-deselected, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
+4. **Testability**: 4,100+ tests passing (dev-loop), 7 slow-deselected, strict type checking (ruff 28 rules, mypy --strict, pyright strict)
 
 ---
 
@@ -382,5 +382,5 @@ PaperTraderV4(
 
 ---
 
-*Last Updated: 2026-04-21*
+*Last Updated: 2026-05-19*
 *Architecture Grade: A++*

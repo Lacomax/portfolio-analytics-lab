@@ -2,7 +2,7 @@
 
 Web-based dashboard for monitoring the 5-portfolio trading bot (CON/HYB/SMA/CAR/MAX) in real-time.
 
-**Current Version**: v3.139.0
+**Current Version**: v3.140.9
 
 ## Quick Start
 
@@ -98,6 +98,13 @@ The dashboard renders 9 sections, each in its own `<section>` element with ARIA 
 - All 6 portfolio curves overlaid
 - $10K initial capital reference line
 - Toggle portfolios on/off via legend
+- **Drill-down view (v3.138.0)**: per-portfolio chip row (`[All][CON][HYBRID][SMART][CARVER][MAX][IB]`). Selecting one portfolio renders total (solid) + closed (dashed) + shaded fill between them (green = open winners floating, red = open losers floating). Header stats row shows `TOTAL / CLOSED / FLOATING`.
+- **IB curve methodology (v3.140.4–8, "Option B")**: the IB equity curve is derived from CARVER's snapshot history with two execution-cost offsets applied per day:
+
+      IB_eq(d) = CARVER_eq(d) − Σ_to_d(fee_delta) − Σ_to_d(missed_pnl)
+
+  where `fee_delta = real_IB_commission − paper_estimator` per executed trade, and `missed_pnl` is the paper-side P&L of trades CARVER executed but IB skipped (TWS disconnect, rejected order, etc.). Walking trades alone was missing ~$1,300 of P&L that CARVER captures through daily snapshot accounting (partial exits, tiered trailing realizations, mark-to-market on futures). The IB card values (`equity`, `total_pnl`, `pnl_pct`) match the curve endpoint by construction; `Real + Unrl − Fees = Tot` is enforced by deriving `ib_realized = IB_Tot + ib_fees − ib_unrealized` (paper-portfolio convention).
+- **IB baseline anchor (v3.140.1–2)**: `src/utils/ib_baseline.py` persists the first observed `net_liquidation` under StateStore namespace `ib`, key `baseline`. The dashboard reads `ib_executor.baseline_nlv` from the heartbeat and renders `Tot_IB = NLV_now − baseline` so the IB card satisfies `Eq = initial + Tot` like the paper portfolios. Pre-cutover history is anchored at the baseline (curve renders flat at baseline through pre-snapshot dates, then joins the first real snapshot at the same value — no jump at the v3.138.0 cutover).
 
 ### 3. Candlestick Charts
 - Individual chart per open position (Lightweight Charts)
@@ -284,5 +291,5 @@ python daemon_watchdog.py --stop-all
 
 ---
 
-**Version**: v3.135.0
-**Last Updated**: 2026-04-27
+**Version**: v3.140.9
+**Last Updated**: 2026-05-19

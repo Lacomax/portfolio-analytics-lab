@@ -1,10 +1,10 @@
-# Trading Bot v3.139.0
+# Trading Bot v3.140.9
 
 Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid data.
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 4094+](https://img.shields.io/badge/tests-4094%2B%20passing-brightgreen.svg)](CLAUDE.md)
+[![Tests: 4100+](https://img.shields.io/badge/tests-4100%2B%20passing-brightgreen.svg)](CLAUDE.md)
 
 ---
 
@@ -21,7 +21,7 @@ Paper trading bot with **5-portfolio comparison system** and IBKR + Yahoo hybrid
 - **Pre-commit Hooks** - 12 checks (ruff, mypy strict, pyright strict, pytest, formatting)
 - **SQLite Trade Database** - `data/trading.db` authoritative since v3.135.0 (DB cutover 2026-04-27); legacy JSON dual-write shadow preserved for Phase 3 removal
 - **CI/CD Pipeline** - 4 jobs (ruff, mypy --strict, pyright strict, pytest+coverage>=75%; single source = `pyproject.toml`)
-- **4,094 Tests** - 100% pass rate (4,094 dev-loop + 7 slow-deselected; + 26 Hypothesis property invariants), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
+- **4,100+ Tests** - 100% pass rate (4,100+ dev-loop + 7 slow-deselected; + 26 Hypothesis property invariants; v3.140.0 added 32 system_probe + tws_log_reader tests, v3.140.1 added 7 ib_baseline tests), **75.12% coverage** (gate = 75, COV-4 tracks climb to 80), strict type checking (ruff 0, mypy 0, pyright 0)
 
 ---
 
@@ -268,7 +268,7 @@ pre-commit run --all-files
 | [ROADMAP.md](ROADMAP.md) | Project roadmap and strategic goals |
 | [docs/portfolios.md](docs/portfolios.md) | Detailed portfolio strategies |
 | [docs/configuration.md](docs/configuration.md) | Complete config.yaml reference |
-| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 215+ recurring bug patterns (latest: #215 scanner must drop unsizeable signals at source, not push `shares=0` to `entry_pipeline`; #214 IBC hard-kill respawn needs env strip + DEVNULL stdio (paired); #213 scanner must drop stale-geometry signals at the live tick; #212 `day_start_equity` initial_capital trap halts below-par portfolios — see CHANGELOG for full release map) |
+| [docs/BUG_PREVENTION.md](docs/BUG_PREVENTION.md) | 218+ recurring bug patterns (latest: #218 multi-currency sums + phantom baselines in IB-aware displays; #217 cold-start IB init must periodic-retry; #216 state-tracking invariants must exclude non-event-sourced portfolios; #215 scanner must drop unsizeable signals at source — see CHANGELOG for full release map) |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick diagnostics |
 
 ---
@@ -292,6 +292,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## Version History
 
+- **v3.140.0–v3.140.9** (2026-05-18): IB observability + display coherence cluster. v3.140.0 ships `src/utils/system_probe.py` + `src/utils/tws_log_reader.py` + cold-start retry (`_maybe_retry_ib_init`); heartbeat enriched with `last_disconnect_at`, `disconnects_24h`, `downtime_today_s`, `tws_process_alive`, `tws_pid`, `port_open`, `disabled_since` (Bug #217 — closes the 2026-05-15 ~7h paper-only outage pattern). v3.140.1 adds `src/utils/ib_baseline.py` (StateStore-persisted first-observed NLV) + FX-correct IB unrealized sums in `/status` (Bug #218). v3.140.2 wires `baseline_nlv` into the dashboard. v3.140.3 fixes `fmtMoney` sign on negatives. v3.140.4–7 settle the IB equity-curve methodology on Option B (CARVER snapshot shape + cumulative fee-delta + cumulative missed-trade-pnl offsets). v3.140.8 brings the Telegram `/status` IB column under the same Option B formula. v3.140.9 fixes a `"total_pnl"` → `"total"` key typo so /status matches dashboard exactly.
 - **v3.139.0** (2026-05-05): V4-DB Phase 3a-1 — caller migrations (PR-A1 / PR #62). New `src/paper_trading/_legacy_adapters.py` (3 helpers: `portfolio_to_legacy_dict`, `portfolios_to_legacy_state`, `load_legacy_state_via_sm`); 5 JSON readers (cli/status, cli/stats, Telegram /status /positions /close paper, Dashboard /api/data) migrated to `state_manager.load_state` (DB-first via TradingDB facade). JSON dual-write still active — PR-A2 (dual-write removal, gated 7-day stable) is the next step. Net +86 LOC offset by stack-net negative (PR-A2 ~-50, PR-A3 ~-450). 4,094 dev-loop / ~4,097 total tests.
 - **v3.137.1** (2026-05-03): IB 1102 cooldown + notification fix (PR #58). Production incident 06:21-06:29 UTC sent three false "IB DISCONNECTED" Telegrams during a 1100→1102 flap with no matching RECONNECTED. `_on_error` clears `_last_error_1100_time` and `_needs_reconnect` on Error 1102; `ensure_connected()` short-circuits when cooldown is active but heartbeat round-trip succeeds; new `_ib_last_notified_state` state-tracker + pure helper `_ib_connection_transition()` replace the (was_connected, now_connected) status comparison. New Bug patterns #210, #211. ~12 new tests, 4,089 total.
 - **v3.137.0** (2026-05-02): IBC supervisor recovery (PR #57). New `src/utils/ibc_command.py` (`restart_ibc()` over IBC CommandServer port 7462), `IBKRConnector.disconnect_duration_s` property, main loop `_maybe_restart_ibc_via_command_server()` fires when disconnect ≥ 5 min outside the 06:55-07:20 UTC IBKR reset window with a 30-min anti-spam cooldown. Reset-window block restored (supersedes the v3.135.2 disable — backoff alone could not recover from a TWS-level UI block). IBC config: `AutoRestartTime=` blank (paper-account token re-login broken — IbcAlpha/IBC #345); daily `ColdRestartTime=10:00`. New Bug pattern #209. ~20 new tests, 4,077 total.

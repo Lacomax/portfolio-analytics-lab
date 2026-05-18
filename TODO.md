@@ -1,12 +1,12 @@
 # Trading Bot - TODO & Backlog
 
-**Updated**: 2026-05-05 — v3.139.0
+**Updated**: 2026-05-19 — v3.140.9
 
 ---
 
 ## Brainstorming Reconciliation (Feb 2026)
 
-The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.139.0, 4,094 tests, 424 symbols, IB Live operational, V4-DB cutover complete). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
+The original 7-area brainstorming list from early in the project has been reconciled against the current state (v3.140.9, 4,100+ tests, 424 symbols, IB Live operational with cold-start retry + Option B equity curve, V4-DB cutover complete). Items are either marked done, migrated to the backlog below, or explicitly removed with rationale.
 
 | # | Original Area | Status | Where It Landed |
 |---|---------------|--------|-----------------|
@@ -90,6 +90,9 @@ v4.0.0 is NOT a rewrite. It's 4 targeted upgrades that remove the biggest techni
 
 | ID | Description | Version |
 |----|-------------|---------|
+| — | v3.140.0–9: IB observability + display coherence cluster. v3.140.0 ships `src/utils/system_probe.py`, `src/utils/tws_log_reader.py`, cold-start retry (`PaperTraderV4._maybe_retry_ib_init` — closes feedback_ibc_supervisor_startup_gap), and heartbeat enrichment (`disconnects_24h`, `downtime_today_s`, `tws_process_alive`, `tws_pid`, `port_open`, `disabled_since`, `last_disconnect_at`, `last_reconnect_at`). v3.140.1 ships `src/utils/ib_baseline.py` (StateStore `ib/baseline` first-observed NLV) + FX-correct unrealized sums in 3 `/status` sites (Bug #218). v3.140.2 wires baseline into dashboard. v3.140.3 fixes `fmtMoney` sign-on-negatives. v3.140.4–7 settle IB equity curve on Option B (CARVER snapshot shape + cumulative fee-delta + missed-trade-pnl offsets). v3.140.8 brings `/status` IB column under the same Option B formula. v3.140.9 fixes `"total_pnl"` → `"total"` key typo. New Bug patterns #217 (cold-start retry) and #218 (multi-currency sums + phantom baselines). | v3.140.9 |
+| — | v3.138.0–1: Dashboard closed-equity overlay + real IB snapshots; reconcile fix (#216) excluding `IB_LIVE` from `check_cash_invariant()`. Drill-down view in dashboard equity chart shows dashed "closed" series alongside total + green/red floating fill. `IB_LIVE` rows now persisted to shared `snapshots` table every save cycle. | v3.138.1 |
+| — | v3.137.0–18: IBC supervisor recovery (PR #57 — `src/utils/ibc_command.py` over loopback 7462), Error 1102 cooldown + state-tracker (PR #58), tech-debt cleanup (pyproject reconciled, scanner unsizeable drop). Bug patterns #209–#215. | v3.137.18 |
 | — | v3.136.0: Post-cutover stabilization cluster (4 PRs). PR #53 (`fix(exit)`): three sub-bugs unified — calendar `t >= close_time` fallback removed, trail-stops gate equity-likes when market shut, IB close queue normalises Yahoo→IB before dedup; root-causes the SPM/VAR orphan incident; 17 new tests. PR #54 (`feat(risk)`): per-portfolio `daily_loss_limit_overrides` (HYBRID/CARVER/MAX → -5.0%, others -3.0%) so CARVER-sized swings stop tripping the SMART-calibrated cap; 5 new tests. PR #55 (`feat(trade-record)`): real IB commissions on Trade record when `ib_execution` carries them; estimator runs for decision time, accumulator stays paper for cash-management consistency; 4 new tests + 1 updated. PR #56 (`feat(calendar)`): `MARKET_HOLIDAYS_2026` table covering 12 markets — wired into `is_market_open` AND `should_close_for_eod`; URGENT for Friday 2026-05-01 Labour Day; 3 new tests. New Bug patterns #205-#208. | v3.136.0 |
 | Bug #4 | v3.135.2: cbot_grain auto-roll fix (PR #46) — `roll_days` 15→25 for ZC-FUT/ZW-FUT/ZS-FUT to cover IB's first-notice-day liquidation window. IB nightly pause (04-07 CET API disconnect) DISABLED in `paper_trader_v4.py` (operator request) — connector-side cooldowns handle TWS reset window. 6 new tests. New Bug pattern #203. | v3.135.2 |
 | — | v3.135.1: V4-DB stabilization day — 5 latent bugs fixed (PRs #39/#41/#42/#43/#44): IB cold-start backoff, PositionRow nullable coercion, main() DB wiring gap, event-source aggregate-only write, JSON shadow trades wipe from cutover gap. 3 operational recoveries (2 from auto-backup). Phase 3a T+7 reset to 2026-04-28. ~21 new tests. | v3.135.1 |

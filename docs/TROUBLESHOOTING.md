@@ -273,6 +273,41 @@ tail -50 logs/paper_trader_v4.log | grep "IB disconnected\|IB reconnected\|ensur
 # Then restart: python daemon_watchdog.py --restart-all
 ```
 
+### IB disconnect diagnostics: heartbeat fields + helper modules (v3.140.0+)
+```bash
+# v3.140.0 enriched data/state/heartbeat/paper_v4.json's "ib_executor" section with
+# IB-stability diagnostic fields. They survive paper-only cycles so you can grep them
+# without log archaeology.
+cat data/state/heartbeat/paper_v4.json | python -m json.tool | grep -E "disconnects_24h|downtime_today_s|disabled_since|tws_process_alive|tws_pid|port_open|last_disconnect_at|last_reconnect_at|baseline_nlv"
+# Field meanings (under "ib_executor"):
+#   last_disconnect_at / last_reconnect_at — ISO-8601 timestamps of most recent transitions
+#   disconnects_24h                       — count of disconnect transitions in last 24h sliding window
+#   downtime_today_s                      — seconds of IB-disconnected time today (UTC day boundary)
+#   tws_process_alive / tws_pid           — psutil scan of "tws.exe" (Windows) at last cycle
+#   port_open                             — TCP probe of 127.0.0.1:7497 (or configured ib port) at last cycle
+#   disabled_since                        — ISO timestamp the executor went None (cold-start init failed); null when healthy
+#   baseline_nlv                          — first observed net_liquidation (v3.140.1, used by /status + dashboard)
+
+# Helper modules (v3.140.0):
+#   src/utils/system_probe.py     — probe_summary() returns one-liner state + categorize_failure()
+#                                   mapping to PROCESS_CRASH/API_NOT_READY/UPLINK_LOSS/OK/UNKNOWN.
+#                                   Used by _connect_ib_with_backoff start+abandonment and Error 1100 paths.
+#   src/utils/tws_log_reader.py   — tail_disconnect_context() reads last N lines of
+#                                   C:\Jts\launcher.log + latest C:\IBC\Logs\IBC-*.txt.
+#                                   Output prefixed [LAUNCHER] / [IBC] for grep-ability.
+#   src/utils/ib_baseline.py      — first-observed NLV anchor (StateStore namespace="ib", key="baseline").
+#                                   Tot_IB = NLV_now - baseline (replaces phantom paper-style formula).
+
+# Common patterns:
+#   disabled_since non-null for > 15 min while at least one portfolio has executor: ib|both
+#     → cold-start retry (Bug #217) is firing every ~10 cycles but TWS not yet reachable.
+#       Check: tail -50 logs/paper_trader_v4.log | grep "IB executor disabled.*retrying init"
+#   disconnects_24h > 5                            → flaky link, check IBC log + network probe categorize_failure
+#   downtime_today_s > 3600 (1h)                   → file an incident, review TWS logs around last_disconnect_at
+#   tws_process_alive=false but TWS GUI visible    → multi-account paper instance race; supervisor will RESTART
+#   port_open=false, tws_process_alive=true        → TWS booting / login screen; wait or supervise via IBC
+```
+
 ### Phantom IB close requests on startup ("IB CLOSE AAPL: FAIL" for symbols never traded)?
 ```bash
 # Symptom: Bot logs "IB CLOSE AAPL: FAIL" (or similar) immediately after restart for symbols

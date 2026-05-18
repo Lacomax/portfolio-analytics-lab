@@ -13,7 +13,7 @@ Python trading bot for paper trading with 5 portfolio strategies.
 - `docs/configuration.md` - Complete config.yaml reference
 - `docs/data_sources.md` - IBKR + Yahoo setup guide
 - `docs/TROUBLESHOOTING.md` - **Quick diagnostics + IB troubleshooting**
-- `docs/BUG_PREVENTION.md` - **215+ recurring bug patterns + PR checklist**
+- `docs/BUG_PREVENTION.md` - **218+ recurring bug patterns + PR checklist**
 - `DASHBOARD_README.md` - Real-time web dashboard docs
 
 ---
@@ -143,6 +143,9 @@ C:\IBC\ReconnectData.bat                     # Reconnect market data
 | `src/ib_live/reconciler.py` | Startup IB <-> paper position reconciliation |
 | `src/utils/ib_status.py` | **Shared IB heartbeat status reader** (single source of truth) |
 | `src/utils/ibc_command.py` | **IBC CommandServer client** — `restart_ibc()` over loopback port 7462 (v3.137.0) |
+| `src/utils/system_probe.py` | **TWS/network diagnostic probe** — `probe_summary()` + `categorize_failure()` (PROCESS_CRASH/API_NOT_READY/UPLINK_LOSS/OK) (v3.140.0) |
+| `src/utils/tws_log_reader.py` | **TWS + IBC log tail on disconnect** — `tail_disconnect_context()` reads `C:\Jts\launcher.log` + latest `C:\IBC\Logs\IBC-*.txt` (v3.140.0) |
+| `src/utils/ib_baseline.py` | **First-observed NLV anchor** — StateStore `ib/baseline`, used by `/status` IB column + dashboard for `Tot_IB = NLV_now - baseline` (v3.140.1) |
 | `src/utils/pause_manager.py` | **Per-portfolio pause state** (StateStore `pause/` namespace — v3.133.0) |
 | `daemon_watchdog.py` | Daemon manager |
 | `scripts/serve_dashboard.py` | Dashboard server (static + JSON API, port 8050) |
@@ -276,10 +279,10 @@ type C:\IBC\Logs\ibc-3.23.0_tws-1037_*.txt
 
 ## Recent Major Updates (latest 3 — full history in `docs/CHANGELOG.md`)
 
-**2026-05-14**: v3.138.0 — Dashboard closed-equity overlay + real IB snapshots. Drill-down view adds dashed "closed" series (realized P&L only) alongside total-equity, with green/red shaded fill = floating unrealized. Backend persists `portfolio="IB_LIVE"` rows to the shared `snapshots` table every `save_state()` cycle (equity = `net_liquidation`, unrealized = sum of open IB positions, cash = `total_cash`); dashboard prefers these when present, falls back to scaled-CARVER synthesis until snapshots accumulate. Docstring flags that `IB_LIVE` rows do NOT satisfy `equity ≈ initial_capital + realized + unrealized` (broker funding unknown) — picked up by v3.138.1.
 **2026-05-15**: v3.138.1 — Reconcile fix (#216). `src/persistence/trading_db/reconcile.py` adds `_NON_EVENT_SOURCED_PORTFOLIOS = frozenset({"IB_LIVE"})` and subtracts it from `check_cash_invariant()`. Closes the gap flagged in v3.138.0: `IB_LIVE` has no `cash_events` (broker-sourced cash) so the SUM-vs-snapshot invariant produces a spurious drift of `-snapshot.cash` and blocks startup. Incident: TWS died twice on 2026-05-15; second restart hit `ReconciliationError: IB_LIVE: -8458.09`. Position + trade-linkage invariants untouched (those tables ARE shared with IB_LIVE).
 **2026-05-18**: v3.140.0 — IB observability + cold-start retry (#217). New `src/utils/system_probe.py` (probe_summary returns `tws_pid=N, port_7497=open, net=ok` + `categorize_failure` → PROCESS_CRASH/API_NOT_READY/UPLINK_LOSS/OK/UNKNOWN). New `src/utils/tws_log_reader.py` tails `C:\Jts\launcher.log` + latest `C:\IBC\Logs\IBC-*.txt` on disconnect. `_connect_ib_with_backoff` logs probe at start + abandonment; `IBKRConnector._on_error` distinguishes TWS-crash vs broker-uplink-loss on Error 1100 (rate-limited 30 s). `PaperTraderV4._maybe_retry_ib_init` retries `_init_ib_connection` every 10 cycles when `_ib_executor is None` — closes the 2026-05-15 ~7h paper-only outage pattern documented in `feedback_ibc_supervisor_startup_gap`. Heartbeat enriched: `last_disconnect_at`, `last_reconnect_at`, `disconnects_24h`, `downtime_today_s`, `tws_process_alive`, `tws_pid`, `port_open`, `disabled_since`.
-**Latest bug-prevention rules**: #217 (cold-start IB init must periodic-retry, one-shot is wrong for any silently-degrading resource). #216 (state-tracking invariants must exclude non-event-sourced portfolios). #215 (scanner must drop unsizeable signals at source). #214 (hard-kill respawn — env strip AND DEVNULL stdio must be paired). #213 (scanner must drop signals whose scorer geometry breaks at the live tick).
+**2026-05-18**: v3.140.1–9 — IB display coherence cluster (#218 + iterative tightening). v3.140.1 ships `src/utils/ib_baseline.py` (StateStore `ib/baseline` persists first-observed NLV) and fixes 3 currency-naive `unrealized_pnl` sums in `src/telegram/commands_basic.py` (multiply by per-position `fx_rate` from heartbeat); `/status` now computes `Tot_IB = NLV_now - baseline` so `Eq = initial + Tot` holds. v3.140.2 wires `baseline_nlv` into `scripts/serve_dashboard.py`. v3.140.3 fixes `fmtMoney` to emit `-` prefix on negatives in `app.js`. v3.140.4–7 iterate the IB equity curve, settling on **Option B**: walk = CARVER snapshot shape + cumulative `(real_IB_commission − paper_estimator)` fee-delta + cumulative missed-trade-pnl (paper-executed, IB-skipped). v3.140.8 ports the Option B formula into Telegram `/status` so card values match the dashboard. v3.140.9 fixes a `"total_pnl"` → `"total"` key typo (`_calc_portfolio_stats` returns `"total"`, no `_pnl` suffix).
+**Latest bug-prevention rules**: #218 (multi-currency sums + phantom baselines in IB-aware displays — FX-normalise per row, anchor broker-NLV columns to a baseline so `Eq = initial + Tot` holds). #217 (cold-start IB init must periodic-retry — one-shot is wrong for any silently-degrading resource). #216 (state-tracking invariants must exclude non-event-sourced portfolios). #215 (scanner must drop unsizeable signals at source). #214 (hard-kill respawn — env strip AND DEVNULL stdio must be paired).
 
 ---
 
