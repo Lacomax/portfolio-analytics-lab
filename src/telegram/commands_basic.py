@@ -429,7 +429,16 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
     # IB equity = $10K (same baseline as paper) + realized + unrealized - fees.
     # Show IB column when historical trades exist, even if heartbeat has no ib_executor.
     if has_ib_data:
-        ib_unrealized = sum(p.get("unrealized_pnl", 0) for p in ib_positions_raw)
+        # Sum unrealized in USD — TWS reports unrealized_pnl in each
+        # contract's LOCAL currency (JPY for 9432.T, GBP for EQQQ.L,
+        # AUD for WDS.AX, USD for futures/US stocks). A currency-naive
+        # sum mixes JPY 1:1 with USD and produces nonsense.
+        # `fx_rate` is the IB-supplied local→USD multiplier
+        # (e.g. 0.0067 for JPY) populated by `IBExecutor.get_ib_positions`.
+        ib_unrealized = sum(
+            float(p.get("unrealized_pnl", 0) or 0) * float(p.get("fx_rate", 1.0) or 1.0)
+            for p in ib_positions_raw
+        )
 
         ib_realized = 0.0
         ib_fees = 0.0
@@ -450,7 +459,6 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
             elif pnl < 0:
                 ib_losses += 1
 
-        ib_total = ib_realized + ib_unrealized - ib_fees
         # IB equity: prefer the real IBKR account net_liquidation from the
         # live heartbeat (the canonical account-state metric). Mirrors the
         # dashboard fix from v3.137.13 (PR #73) — the synthetic
@@ -462,11 +470,29 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
         ib_account = ib_hb.get("account", {}) if ib_hb else {}
         _ib_net_liq = float(ib_account.get("net_liquidation") or 0.0)
         _ib_gross_pos = float(ib_account.get("gross_position_value") or 0.0)
+        # IB Tot must reflect Eq - baseline so the column satisfies the
+        # same `Eq == initial + Tot` invariant the paper portfolios do.
+        # The paper formula (Real + Unrl - Fees) silently breaks for IB
+        # because NLV folds in broker funding, FX, dividends, real fees,
+        # and interest — none of which appear in the trade ledger.
+        # Baseline = first NLV captured by the bot (see
+        # ``src.utils.ib_baseline``); fall back to the legacy synthetic
+        # only when no baseline has been captured yet.
+        from src.utils.ib_baseline import get_baseline_nlv
+
+        ib_baseline = get_baseline_nlv()
         if _ib_net_liq > 0:
             ib_equity = _ib_net_liq
+            ib_total = (
+                ib_equity - ib_baseline
+                if ib_baseline is not None
+                else (ib_realized + ib_unrealized - ib_fees)
+            )
         elif _ib_gross_pos > 0:
             ib_equity = _ib_gross_pos
+            ib_total = ib_realized + ib_unrealized - ib_fees
         else:
+            ib_total = ib_realized + ib_unrealized - ib_fees
             ib_equity = 10_000 + ib_total  # last-resort synthetic
 
         # Calculate IB heat from paper positions with ib_execution (they have stop_loss)
@@ -559,13 +585,19 @@ async def format_full_status(state: dict[str, Any], bot: "TradingTelegramBot") -
                 if mult > 0
                 else ib_pos.get("avg_cost", 0) * ib_pos.get("fx_rate", 1.0)
             )
+            # FX-normalise to USD for the per-symbol breakdown row. The
+            # raw TWS unrealized_pnl is in the contract's local currency
+            # (JPY/GBP/AUD/etc) — without conversion the IB column
+            # mixes scales and produces values like "-355" for a
+            # JPY position whose true USD P&L is -$2.38.
+            _ib_fx = float(ib_pos.get("fx_rate", 1.0) or 1.0)
             all_positions[sym]["IB"] = {
                 "symbol": sym,
                 "direction": "long" if shares > 0 else "short",
                 "entry_price": real_entry,
                 "shares": abs(shares),
                 "multiplier": mult,
-                "_ib_pnl": ib_pos.get("unrealized_pnl", 0),
+                "_ib_pnl": float(ib_pos.get("unrealized_pnl", 0) or 0) * _ib_fx,
             }
 
     # Helper for money formatting with proper spacing
@@ -1019,6 +1051,12 @@ async def cmd_positions(
                 ib_fill_price = (
                     paper_match.get("entry_price") if paper_match else None
                 ) or real_entry
+                # FX-normalise to USD. ``unrealized_pnl`` from TWS is in the
+                # contract's local currency; entry/current prices above are
+                # already USD-normalised. Without the conversion, the
+                # /positions display reports e.g. -355 for a 9432.T
+                # position whose actual USD P&L is -$2.38.
+                _ib_fx = float(p.get("fx_rate", 1.0) or 1.0)
                 ib_synth_positions.append(
                     {
                         "symbol": yahoo_sym,
@@ -1027,9 +1065,11 @@ async def cmd_positions(
                         "current_price": current_usd or real_entry,
                         "shares": abs(shares),
                         "multiplier": mult,
-                        # Use TWS unrealized_pnl directly — avoids currency mismatch
-                        # (ib_fill_price is USD, market_price is local currency)
-                        "_ib_unrealized_pnl": p.get("unrealized_pnl", 0),
+                        # USD-normalised unrealized_pnl. The fallback path
+                        # uses USD-normalised entry/current prices, so all
+                        # downstream consumers (format_positions, /status
+                        # aggregation) work in a single currency.
+                        "_ib_unrealized_pnl": float(p.get("unrealized_pnl", 0) or 0) * _ib_fx,
                         "at_breakeven": paper_match.get("at_breakeven", False)
                         if paper_match
                         else False,

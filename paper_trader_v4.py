@@ -1240,6 +1240,25 @@ class PaperTraderV4:
         except Exception:
             self._logger.debug("IB heartbeat probe failed", exc_info=True)
 
+        # Auto-capture IB baseline NLV the first time we see a valid
+        # broker reading. The baseline lets /status compute
+        # ``Tot_IB = Eq - baseline`` so the IB column satisfies the
+        # same ``Eq = initial + Tot`` invariant the paper portfolios
+        # do. Idempotent — subsequent calls return the existing value
+        # and never overwrite it (operator must use a future
+        # ``/baseline reset`` to rewrite).
+        baseline_nlv: float | None = None
+        if self._ib_executor is not None:
+            try:
+                from src.utils.ib_baseline import ensure_baseline_captured
+
+                ib_acc = self._ib_executor.get_ib_account_summary()
+                nlv = float(ib_acc.get("net_liquidation") or 0.0)
+                if nlv > 0:
+                    baseline_nlv = ensure_baseline_captured(nlv)
+            except Exception:
+                self._logger.debug("IB baseline auto-capture failed", exc_info=True)
+
         return {
             "last_disconnect_at": last_disc_iso,
             "last_reconnect_at": last_reco_iso,
@@ -1249,6 +1268,7 @@ class PaperTraderV4:
             "tws_pid": tws_pid,
             "port_open": port_open,
             "disabled_since": disabled_since_iso,
+            "baseline_nlv": baseline_nlv,
         }
 
     def _write_heartbeat(self, status: str) -> None:

@@ -2343,6 +2343,57 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Test**: 2 new tests in `tests/test_ibc_hardkill.py` — `_build_ibc_spawn_env()` strips the var regardless of source-case (case-insensitive match), and `relaunch_ibc()` passes DEVNULL handles + the sanitised env to `Popen`.
 - **Detection**: After a hard-kill fires, grep `C:\IBC\Logs\ibc-*.txt` for `java.exe is not recognised` or `9009`. If present, the env strip regressed. If `for /f` parsing produces empty output and TWS never starts, the stdio DEVNULL settings regressed.
 
+## 218. Multi-Currency Sums + Phantom Baselines in IB-Aware Displays (PR TBD, v3.140.1 — 2026-05-18)
+
+- **Pattern A — multi-currency 1:1 sums**: any aggregation over
+  `unrealized_pnl` / `realized_pnl` / `cost_basis` from an
+  IB-multi-currency portfolio (positions in JPY, GBP, AUD, EUR, USD
+  simultaneously) must FX-normalise to USD **at the per-position
+  level** before summing. The IB API reports these fields in the
+  *contract's local currency*; a naive sum mixes scales and produces
+  display values like "-355" for a JPY position whose USD P&L is
+  -$2.38, or column totals that are off by factor 1.5x in either
+  direction depending on which currencies dominate. Recurring failure:
+  v3.140.1 found 3 sites in `src/telegram/commands_basic.py` doing
+  this; all 3 already had the `fx_rate` field available in the
+  heartbeat (populated by `IBExecutor.get_ib_positions()`) but didn't
+  use it.
+- **Pattern B — phantom-baseline P&L**: any display that combines
+  `Eq` from a broker NLV with `Tot` from a paper-style ledger formula
+  silently violates `Eq = initial + Tot`. The paper portfolios in
+  this codebase all start from a known `$10K` and satisfy the
+  invariant; the IB live column does not (broker funding +
+  dividends + FX + interest are baked into NLV but absent from the
+  trade ledger). Showing both side-by-side without a baseline
+  conversion produces phantom values like `Tot_IB=-$868` for an
+  account that's actually up.
+- **Fix (v3.140.1) — Pattern A**: multiply every `unrealized_pnl` by
+  the per-position `fx_rate` at every aggregation site. Centralise
+  the conversion close to the data source if you find yourself
+  repeating it more than 3 times.
+- **Fix (v3.140.1) — Pattern B**: `src/utils/ib_baseline.py` persists
+  the first observed NLV under StateStore namespace `ib` /
+  key `baseline`. Display computes `Tot_IB = NLV_now - baseline`
+  (economically meaningful: account-value delta since bot took over)
+  instead of the paper-style formula. Idempotent capture in
+  `paper_trader_v4._compute_ib_metrics` — first valid reading wins,
+  operator can rewrite via future `/baseline reset` command.
+- **Rule (FX-aware aggregation)**: any sum over a field that can be
+  in different currencies per row must FX-normalise per row, not
+  per sum. The cost is one multiplication per row; the cost of
+  forgetting is a display number that looks plausible but is wrong
+  by a factor of 50-100.
+- **Rule (cross-source invariants)**: if your display side-by-sides
+  two columns derived from different sources (broker live state vs
+  paper trade ledger), surface the shared invariant explicitly. Two
+  formulas that both look reasonable on their own can produce
+  visibly inconsistent results when juxtaposed.
+- **Detection**: `/status` IB column. If `Eq - Tot` doesn't match
+  what you remember as account funding, baseline is wrong or
+  missing. If a position's IB column value is implausibly large
+  relative to its size (e.g. -355 for 1600 JPY shares), FX
+  conversion is missing.
+
 ## 217. Cold-Start IB Init Failure Must Periodic-Retry, Not One-Shot (PR TBD, v3.140.0 — 2026-05-18)
 
 - **Pattern**: `paper_trader_v4._init_ib_connection` exhausts its 10-minute

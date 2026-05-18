@@ -5,6 +5,55 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.1 — fix: IB column currency-naive sums + phantom Tot — 2026-05-18
+
+Two related bugs in the `/status` IB column reported by the operator
+after watching the v3.140.0 deploy stabilise.
+
+**Bug B — currency-naive unrealized P&L sum (3 sites)**
+
+`commands_basic.py:432, 568, 1032` summed `unrealized_pnl` directly
+from `ib_positions_raw`, but `unrealized_pnl` from the IB API is in
+each contract's **local currency** (JPY for 9432.T, GBP for EQQQ.L,
+AUD for WDS.AX, USD for futures and US stocks). Mixing those values
+1:1 produced display strings like ``9432.T IB = -355`` for a position
+whose true USD P&L was -$2.38, and ``Unrl IB = -285`` for an IB column
+whose USD-converted sum was actually +$108.
+
+Fix: multiply every `unrealized_pnl` by the heartbeat-supplied
+`fx_rate` (local → USD) at all three call sites. `fx_rate` is
+populated by `IBExecutor.get_ib_positions()` per position. No new
+data sources required.
+
+**Bug A — `Tot_IB` violated `Eq = initial + Tot` invariant**
+
+`commands_basic.py:453` computed `ib_total = ib_realized + ib_unrealized -
+ib_fees` (the paper-portfolio formula). Combined with the broker-NLV
+`ib_equity`, the IB column showed `Eq=$12,783` and `Tot=-$868`,
+implying a phantom initial of $13,651 — visibly inconsistent with the
+five paper columns where `Eq = $10K + Tot`. Documented in v3.138.0
+docstring as "broker funding unknown" but never surfaced in the UI.
+
+Fix: new `src/utils/ib_baseline.py` (~110 LOC) persists the first
+observed NLV under StateStore namespace `ib`, key `baseline`.
+`PaperTraderV4._compute_ib_metrics` auto-captures via
+`ensure_baseline_captured()` (idempotent — first valid reading wins).
+`/status` computes `Tot_IB = NLV_now - baseline` when a baseline
+exists, falls back to the paper-style formula otherwise. The result
+is economically meaningful (delta in account value since the bot took
+over) instead of a phantom number.
+
+Heartbeat field added: `ib_executor.baseline_nlv`. Dashboard/Telegram
+consumers can read it directly.
+
+Tests: 7 new in `tests/test_ib_baseline.py` (idempotency, zero-NLV
+rejection, manual override path). All 1097 tests in modified-area
+suites pass.
+
+Validation: live `/status` after restart shows `Tot_IB = -$10.50`
+(NLV=$12,810 vs baseline=$12,820) instead of the previous phantom
+-$868.
+
 ## v3.140.0 — feat: IB-disconnect observability + cold-start retry — 2026-05-18
 
 (Skipped v3.139.0 because that version number already exists below as a
