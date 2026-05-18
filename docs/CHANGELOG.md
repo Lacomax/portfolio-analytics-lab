@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.3 — fix: dashboard fmtMoney drops "-" prefix on negatives — 2026-05-18
+
+`scripts/dashboard_static/app.js::fmtMoney(val, sign)` only emitted a
+"+" prefix for positives but silently applied `Math.abs(val)` to
+negatives, producing cards like ``$26.49 (-0.21%)`` on the IB card
+(visually a gain, semantically a loss). MAX, CON, HYB, SMT cards
+already showed the same pattern (``$1,411.42 (-14.11%)`` etc.) but
+the colour class hid the ambiguity by painting the whole expression
+red. The new IB card with a near-zero P&L exposed the bug: small
+loss → mostly-green colour with raw "$26.49" number → reads as a
+gain.
+
+Fix: when ``sign=true``, emit "-" for negatives, "+" for positives,
+"" for zero. Unsigned callers (avg_win, avg_loss, commissions —
+always magnitudes pre-coloured by CSS) keep the previous behaviour.
+
+No tests added — the dashboard JS layer is currently untested in
+this repo. A small jsdom suite is on the backlog (TODO.md "JS test
+harness") but out of scope for this fix.
+
 ## v3.140.2 — fix: dashboard IB card + equity curve jump — 2026-05-18
 
 Same root cause as v3.140.1 but in the second consumer

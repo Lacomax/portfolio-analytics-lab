@@ -40,8 +40,18 @@ const EXIT_ORDER = [
 function n(val, def) { return val == null ? (def !== undefined ? def : 0) : val; }
 
 function fmtMoney(val, sign) {
-  const p = sign && val > 0 ? "+" : "";
-  return p + "$" + Math.abs(val).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // ``sign`` requests an explicit signed display ("+$26" / "-$26") used by
+  // P&L cards. Without it we drop the prefix entirely (e.g. "$26" for the
+  // raw equity number). The pre-fix version only emitted "+" for positives
+  // and silently used Math.abs for negatives, producing "$26.49 (-0.21%)"
+  // on the IB card — visually a gain, semantically a loss. Now negatives
+  // always carry "-" when ``sign`` is true. Unsigned callers (avg_win,
+  // avg_loss, commissions — all magnitudes pre-coloured by CSS class)
+  // keep their previous behaviour: a bare ``$`` prefix.
+  const abs = Math.abs(val).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (!sign) return "$" + abs;
+  const prefix = val > 0 ? "+" : (val < 0 ? "-" : "");
+  return prefix + "$" + abs;
 }
 
 function fmtPct(val, sign) {
