@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.2 — fix: dashboard IB card + equity curve jump — 2026-05-18
+
+Same root cause as v3.140.1 but in the second consumer
+(`scripts/serve_dashboard.py`). The `/status` Telegram command was
+fixed in v3.140.1 to consume `ib_executor.baseline_nlv` from heartbeat
+and compute `Tot = NLV_now - baseline`. The dashboard kept its own
+hardcoded `initial_capital = 10_000` and showed phantom values like
+``+$836.80 (-8.37%)`` for an IB account whose actual delta vs baseline
+was -$10.
+
+Wired the same fix into the dashboard. As a side effect, the equity
+curve no longer shows a jump at the v3.138.0 snapshot cutover —
+``app.js`` seeds the pre-snapshot dates with ``pd.initial_capital``,
+so changing that to ``$12,820`` (baseline) instead of ``$10,000``
+makes the pre-cutover line render flat at the baseline level and
+join the first real snapshot at the same value.
+
+Validation: ``/api/data`` returns
+``initial_capital=12820.87, equity=12823.72, total_pnl=+2.85,
+pnl_pct=+0.02%`` after restart (vs the previous
+``initial_capital=10000, total_pnl=-836.80, pnl_pct=-8.37%``).
+
 ## v3.140.1 — fix: IB column currency-naive sums + phantom Tot — 2026-05-18
 
 Two related bugs in the `/status` IB column reported by the operator
