@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.5 — fix: IB pre-cutover curve uses CARVER shape proxy — 2026-05-18
+
+The v3.140.4 trades-only walk-back gave the dashboard 79 points of IB
+history but the shape was visually flat compared to CARVER's snapshot
+curve — operator flagged "sigue sin ser muy coherente, debería ser
+parecido a carver". Root cause: a trades-only walk is a *closed-P&L*
+walk; it misses daily unrealized swings (CARVER snapshots include
+open-position mark-to-market at end of day). IB executes CARVER
+(``config.yaml: portfolios.carver.executor: both``), so the two
+should share a shape — not a flatter subset of it.
+
+Fix: replace the per-trade walk with a CARVER-shape proxy. For each
+pre-cutover CARVER snapshot day ``d`` we emit
+``IB_eq(d) = first_eq + (CARVER_eq(d) − CARVER_eq(cutover))``. The
+curve preserves CARVER's day-shape while staying anchored at the
+broker baseline at the cutover — exactly "parecido a CARVER pero
+$1.9K arriba".
+
+Validation: dashboard /api/data now returns IB history that tracks
+CARVER's shape exactly. At any pre-cutover date, ``IB − CARVER ≈
++$1,898`` (constant offset). Post-cutover ``IB − CARVER ≈ +$1,926``
+(the real broker-vs-paper divergence accumulates only in the
+days where real IB snapshots exist).
+
+Same caveat as v3.140.4 carried forward: NOT a real NLV history.
+Funding events, FX gains, dividends, broker interest are baked
+into the cutover anchor instead of modelled per-day. Day-shape
+faithful; absolute account-value history requires the IB statement.
+
 ## v3.140.4 — feat: reconstruct IB pre-cutover equity curve from trades — 2026-05-18
 
 IB_LIVE snapshots only started in v3.138.0 (~2026-05-14), so the

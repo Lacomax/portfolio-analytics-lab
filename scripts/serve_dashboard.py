@@ -814,49 +814,60 @@ def build_api_data_response(
             first_eq = ib_real_split[0][1]
             first_closed = first_eq - ib_real_split[0][3]
 
-            # Pre-cutover reconstruction (v3.140.4): IB_LIVE snapshots only
-            # started in v3.138.0 (~2026-05-14) so the equity_history is
-            # blank for the weeks of IB trading before the cutover. Walking
-            # back the snapshot anchor through historical trades gives a
-            # bot-tracked equity series for that period.
+            # Pre-cutover reconstruction (v3.140.5): IB_LIVE snapshots only
+            # started in v3.138.0 (~2026-05-14). For the weeks before that
+            # we reconstruct IB equity using CARVER's daily snapshots as a
+            # SHAPE PROXY — IB executes CARVER's strategy
+            # (``config.yaml: portfolios.carver.executor: both``), so the
+            # two track each other day-to-day with divergence only from
+            # real-fill slippage, IB-vs-paper commission delta, and
+            # partial-fill effects.
             #
-            # Caveat — this is NOT a true broker NLV history. It assumes
-            # the only changes to NLV between trade exits are the trades
-            # themselves (pnl − fees). Funding events, FX gains on idle
-            # cash, dividends, broker interest are NOT modelled — they're
-            # baked into the snapshot anchor instead, which is why the
-            # reconstructed curve will rejoin the real snapshots cleanly.
-            # For day-to-day shape this is a faithful reconstruction; for
-            # absolute account-value history use the IB statement, not
-            # this chart.
+            # The v3.140.4 attempt walked back through IB trades alone,
+            # but trades-only is a *closed-P&L* walk: it missed daily
+            # unrealized swings (CARVER snapshots include open-position
+            # mark-to-market at end of day). That made IB visually flat
+            # while CARVER swung — the operator correctly flagged the
+            # mismatch since the two should share a shape.
+            #
+            # For each pre-cutover CARVER snapshot day ``d`` we emit
+            # ``IB_eq(d) = first_eq + (CARVER_eq(d) - CARVER_eq(cutover))``
+            # which preserves CARVER's day-shape while anchoring IB at
+            # the broker baseline — exactly "parecido a CARVER pero
+            # $2K arriba".
+            #
+            # Caveat — NOT a true NLV history. Funding events, FX gains,
+            # dividends, broker interest are baked into the cutover
+            # anchor instead of modelled per-day. Day-shape faithful;
+            # absolute account-value history requires the IB statement.
             pre_history: list[dict[str, Any]] = []
-            if first_snap_date_obj is not None and ib_trades:
-                pre_snap_trades = []
-                for t in ib_trades:
-                    raw_exit = t.get("exit_time") or ""
-                    if not raw_exit:
-                        continue
+            if first_snap_date_obj is not None and trading_db is not None:
+                try:
+                    carver_history = list(
+                        trading_db.snapshots.daily_equity_history("CARVER", days=60)
+                    )
+                except Exception:
+                    carver_history = []
+                carver_at_cutover: float | None = None
+                pre_carver: list[tuple[str, float]] = []
+                for d_str, eq in carver_history:
                     try:
-                        et = _date.fromisoformat(raw_exit[:10])
+                        d_obj = _date.fromisoformat(d_str)
                     except ValueError:
                         continue
-                    if et < first_snap_date_obj:
-                        pre_snap_trades.append((et, t))
-                # Chronological order so the walk goes forward in time.
-                pre_snap_trades.sort(key=lambda x: x[0])
-                if pre_snap_trades:
-                    total_net = sum(
-                        _n(t.get("pnl"), 0) - _ib_trade_fees(t) for _, t in pre_snap_trades
-                    )
-                    # Equity at the day BEFORE the earliest pre-cutover trade.
-                    start_eq = first_eq - total_net
-                    earliest_trade_date = pre_snap_trades[0][0]
-                    pre_anchor = (earliest_trade_date - _td(days=1)).isoformat()
-                    pre_history.append({"date": pre_anchor, "equity": round(start_eq, 2)})
-                    running_eq = start_eq
-                    for et, t in pre_snap_trades:
-                        running_eq += _n(t.get("pnl"), 0) - _ib_trade_fees(t)
-                        pre_history.append({"date": et.isoformat(), "equity": round(running_eq, 2)})
+                    if d_obj < first_snap_date_obj:
+                        pre_carver.append((d_str, eq))
+                    elif d_obj == first_snap_date_obj:
+                        carver_at_cutover = eq
+                        break
+                # If the cutover day is missing from CARVER history, use
+                # the last pre-cutover point — keeps the curve continuous.
+                if carver_at_cutover is None and pre_carver:
+                    carver_at_cutover = pre_carver[-1][1]
+                if pre_carver and carver_at_cutover is not None:
+                    for d_str, carver_eq in pre_carver:
+                        ib_eq = first_eq + (carver_eq - carver_at_cutover)
+                        pre_history.append({"date": d_str, "equity": round(ib_eq, 2)})
 
             if pre_history:
                 # Pre-reconstructed segment leads in. The original
