@@ -716,9 +716,26 @@ def build_api_data_response(
         else:
             ib_equity = 10_000 + ib_net_pnl  # last-resort synthetic
 
+        # Baseline NLV — first observed broker NLV, persisted by
+        # ``src/utils/ib_baseline.py`` and surfaced on the heartbeat as
+        # ``ib_executor.baseline_nlv``. Mirrors the ``/status`` fix from
+        # v3.140.1: without it, the dashboard computes IB P&L as
+        # ``net_pnl - 10_000`` and shows phantom losses like
+        # ``-$836 (-8.37%)`` when the IB account is materially flat
+        # (NLV $12,810 vs baseline $12,820 → real Tot ≈ -$10). Falls
+        # back to $10K and the paper-style formula when baseline has
+        # not been captured yet.
+        ib_baseline_nlv = float(ib_hb.raw_ib_executor.get("baseline_nlv") or 0.0)
+        if ib_baseline_nlv > 0 and ib_account_net_liq > 0:
+            ib_initial = ib_baseline_nlv
+            ib_display_pnl = ib_equity - ib_baseline_nlv
+        else:
+            ib_initial = 10_000.0
+            ib_display_pnl = ib_net_pnl
+
         portfolios["ib_live"] = {
             "name": "IB LIVE",
-            "initial_capital": 10_000,
+            "initial_capital": ib_initial,
             "equity": ib_equity,
             "cash": 10_000
             + ib_realized
@@ -728,8 +745,8 @@ def build_api_data_response(
                 * (p.get("entry_price_usd", 0) or p.get("avg_cost", 0) * p.get("fx_rate", 1.0))
                 for p in ib_positions_raw
             ),
-            "total_pnl": ib_net_pnl,
-            "pnl_pct": ib_net_pnl / 100,  # pct of 10K
+            "total_pnl": ib_display_pnl,
+            "pnl_pct": (ib_display_pnl / ib_initial * 100) if ib_initial > 0 else 0.0,
             "total_trades": len(ib_trades),
             "wins": ib_wins,
             "losses": ib_losses,
