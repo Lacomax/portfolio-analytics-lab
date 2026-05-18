@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.4 — feat: reconstruct IB pre-cutover equity curve from trades — 2026-05-18
+
+IB_LIVE snapshots only started in v3.138.0 (~2026-05-14), so the
+equity_history series sent to the dashboard had just 5 points and
+the pre-cutover region of the chart rendered as a flat line at the
+baseline NLV — visually contradicting the 90+ historical IB trades
+the same card reported.
+
+Fix: walk back from the first snapshot anchor through historical
+IB trades, summing `pnl − fees` per trade in chronological order.
+Output is a list of `(exit_date, equity)` points spanning from
+1 day before the earliest IB trade (~2026-04-23) up to the
+cutover, then joined to the real snapshot series.
+
+After the fix the IB curve now spans ~30 days (79 points) and
+shows real shape: $13,264 on 23-Apr → $12,746 today.
+
+Caveat documented in code + this CHANGELOG: the reconstruction is
+NOT real broker NLV history. It assumes the only changes to NLV
+between trade exits are the trades themselves. Funding events, FX
+gains on idle cash, dividends, and broker interest are NOT modelled
+— they're baked into the snapshot anchor instead. For absolute
+account-value history, use the IB statement, not this chart. Day-
+to-day shape is a faithful reconstruction.
+
 ## v3.140.3 — fix: dashboard fmtMoney drops "-" prefix on negatives — 2026-05-18
 
 `scripts/dashboard_static/app.js::fmtMoney(val, sign)` only emitted a
