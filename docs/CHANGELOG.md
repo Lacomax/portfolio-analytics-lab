@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.10 — Cleanup: drop deprecated `ibkr_live` from loader expected_sections (Bug #219) — 2026-05-19
+
+`src/config/loader.py`: removed ``"ibkr_live"`` from the
+``expected_sections`` set (was line 190). The section was deprecated
+in v3.103.0 when the unified executor replaced the standalone
+``ib_live_v4.py``; the canonical section since v3.103.0 is
+``ib_executor`` (still present at line 216). The orphan validator
+entry survived the v3.103.0 cutover unnoticed because
+``expected_sections`` only emits a *warning* on missing keys (not an
+error), and the warning stream was buried in daemon stderr.
+
+**Symptom (silent until grep):** every cold start of
+``paper_trader_v4.py``, ``telegram_daemon.py``, and the dashboard
+server emitted
+``Missing config sections (using defaults): {'ibkr_live'}``
+indefinitely, flooding ``logs/paper_trader_v4_stderr.log``,
+``logs/telegram_daemon_stderr.log``, and ``logs/dashboard_stderr.log``
+from v3.103.0 (2026-03-02) until this cleanup (2026-05-19). Zero
+functional impact, but the log noise masked legitimate startup
+warnings.
+
+**Verification:** all 335 config-related pytest tests pass.
+Post-restart stderr files show 0 occurrences of the warning. Net
+diff: -1 LOC (matches the PR net-negative policy).
+
+Files: ``src/config/loader.py``. Bug prevention: #219.
+
 ## v3.140.9 — fix: typo in v3.140.8 — read CARVER Tot from "total" key — 2026-05-18
 
 The v3.140.8 patch read ``stats["CVR"].get("total_pnl")`` but

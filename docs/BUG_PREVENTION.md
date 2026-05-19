@@ -2343,6 +2343,65 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Test**: 2 new tests in `tests/test_ibc_hardkill.py` — `_build_ibc_spawn_env()` strips the var regardless of source-case (case-insensitive match), and `relaunch_ibc()` passes DEVNULL handles + the sanitised env to `Popen`.
 - **Detection**: After a hard-kill fires, grep `C:\IBC\Logs\ibc-*.txt` for `java.exe is not recognised` or `9009`. If present, the env strip regressed. If `for /f` parsing produces empty output and TWS never starts, the stdio DEVNULL settings regressed.
 
+## 219. Deprecated Config Section Left in `expected_sections` Floods Daemon stderr (PR TBD, v3.140.10 — 2026-05-19)
+
+- **Pattern**: ``Config.validate()`` in ``src/config/loader.py`` compares
+  the actual ``config.yaml`` top-level keys against a hard-coded
+  ``expected_sections`` set and emits a *warning* (``Missing config
+  sections (using defaults): {...}``) for any key in the set that the
+  YAML omits. When a section is later removed from ``config.yaml`` (or
+  renamed during a cutover), the validator entry typically survives
+  because the warning is non-fatal and the surrounding tests still
+  pass on default values. The result is a permanent per-startup
+  warning that gets buried in stderr but never triggers a
+  user-visible failure.
+- **Concrete failure mode (v3.103.0 2026-03-02 → v3.140.10 2026-05-19, ~2.5 months)**: The
+  unified executor (v3.103.0) replaced the standalone
+  ``ib_live_v4.py`` and migrated config to the new ``ib_executor:``
+  section. ``ibkr_live`` was deleted from ``config.yaml`` but its
+  entry in ``expected_sections`` (line 190 of ``loader.py``) was not.
+  Every cold start of ``paper_trader_v4.py``, ``telegram_daemon.py``,
+  and ``scripts/serve_dashboard.py`` emitted
+  ``Missing config sections (using defaults): {'ibkr_live'}``
+  forever, flooding three stderr files. No alarm fired because the
+  warning text wasn't a known failure pattern.
+- **Root cause**: ``expected_sections`` is a *second* place that
+  encodes the YAML schema (the first is ``Config._raw``-driven
+  ``__init__`` defaults). When a section moves, the schema migrator
+  edits the YAML and the dataclass, but the validator's
+  awareness-set is not on most authors' mental sync map. Unlike
+  ``unknown_sections`` (which catches *typos in new sections* — a
+  hot-loop concern), ``missing_sections`` only fires on legacy
+  deletions and gets ignored.
+- **Fix (PR TBD)**: Removed the one orphan entry. The corrective
+  long-term move is to source ``expected_sections`` from the same
+  dataclass introspection that drives the loader bridge, so renames
+  propagate automatically — tracked as tech debt alongside the
+  Golden Rule #3 trinity consolidation. The four-line dataclass
+  field-name inspection should land with the next loader refactor.
+- **Rule (`expected_sections` is a 5th sync point — for now)**: When
+  you DELETE a section from ``config.yaml`` (or rename one during a
+  cutover), the four sync points (yaml + dataclass + loader bridge
+  + trading_config re-export) extend to **five**: also remove the
+  literal section name from the ``expected_sections`` set in
+  ``src/config/loader.py``. Validate by booting one daemon clean
+  and grepping its stderr for ``Missing config sections``. The set
+  should *only* contain sections that ``config.yaml`` actively
+  declares.
+- **Rule (warnings are evidence, not noise)**: A persistent
+  non-fatal warning in production stderr is a regression that has
+  been told to nobody. Either elevate it to an error, fix it, or
+  delete it — but do not let a startup warning live for years.
+- **Detection**: Grep daemon stderr files for
+  ``Missing config sections``. The set inside ``{...}`` is the list
+  of orphan validator entries. Cross-check each name against
+  ``config.yaml`` top-level keys; absent ones are dead and should be
+  removed from ``expected_sections``.
+- **Test**: All 335 config-related pytest tests pass unchanged. A
+  future regression test would freeze the symmetric difference
+  ``set(yaml_keys) ^ expected_sections`` to the empty set, but the
+  fix landed without adding new tests (net-negative policy).
+
 ## 218. Multi-Currency Sums + Phantom Baselines in IB-Aware Displays (PR TBD, v3.140.1 — 2026-05-18)
 
 - **Pattern A — multi-currency 1:1 sums**: any aggregation over
