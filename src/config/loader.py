@@ -187,7 +187,6 @@ class Config:
             "daemon",  # Core sections
             "scoring",  # Scoring weights for unified scorer
             "circuit_breakers",  # Unified risk protection system
-            "ibkr_live",  # IBKR independent live trader config
             "signal_aware_trailing",  # Signal-aware trailing stop config (V1 - disabled)
             "signal_aware_trailing_v2",  # Signal-aware trailing V2 (hold if no opposing signal)
             "excluded_symbols",  # Symbols excluded from trading (quantum, poor performers)
