@@ -1,4 +1,4 @@
-"""DecisionsRepo: SCAN/SKIP/ENTRY/EXIT/REJECTED; subtype validated in Python."""
+"""DecisionsRepo: SCAN/SKIP/ENTRY/EXIT/PARTIAL_EXIT/REJECTED; subtype validated in Python."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -7,7 +7,11 @@ import pytest
 
 from src.persistence.trading_db.connection import create_connection
 from src.persistence.trading_db.migrations import apply_pending
-from src.persistence.trading_db.repositories.decisions import VALID_SUBTYPES, DecisionsRepo
+from src.persistence.trading_db.repositories.decisions import (
+    VALID_SUBTYPES,
+    VALID_TYPES,
+    DecisionsRepo,
+)
 
 
 @pytest.fixture
@@ -34,6 +38,21 @@ def test_log_skip_with_subtype(repo: DecisionsRepo) -> None:
         reason="3 losses within 30min",
     )
     assert id1 > 0
+
+
+def test_log_partial_exit(repo: DecisionsRepo) -> None:
+    """PARTIAL_EXIT is a first-class type — exit_pipeline logs it on tiered exits."""
+    assert "PARTIAL_EXIT" in VALID_TYPES
+    id1 = repo.log(
+        type="PARTIAL_EXIT",
+        portfolio="MAX",
+        symbol="BTC-USD",
+        reason="tiered trailing +2%",
+        details={"shares_closed": 0.5, "shares_remaining": 0.5, "price": 64000.0, "pnl": 120.0},
+    )
+    assert id1 > 0
+    rows = repo.recent(portfolio="MAX", limit=1)
+    assert rows[0].type == "PARTIAL_EXIT"
 
 
 def test_log_rejects_unknown_type(repo: DecisionsRepo) -> None:

@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.140.11 — fix: persist PARTIAL_EXIT decisions to db.decisions — 2026-05-21
+
+``src/paper_trading/exit_pipeline.py:657`` calls
+``state_manager.log_decision("PARTIAL_EXIT", ...)``, which routes to
+``DecisionsRepo.log(type="PARTIAL_EXIT")``. But ``VALID_TYPES`` in
+``src/persistence/trading_db/repositories/decisions.py`` only listed
+``SCAN/SKIP/ENTRY/EXIT/REJECTED`` — so every tiered partial exit
+raised ``ValueError`` and the row was dropped from ``db.decisions``.
+The shadow JSONL write still captured it, so no telemetry was lost
+*yet*, but the gap would surface when the legacy JSONL is archived
+in the V4-DB cutover Phase 3.
+
+``PARTIAL_EXIT`` is added as a first-class type (not an ``EXIT``
+subtype) for parity with ``position_events.event_type``, which has
+treated it as a distinct event since Bug #7 (2026-04-28). No SQL
+migration needed — ``decisions`` validates ``type`` in Python, not
+via a SQL CHECK constraint (D8 in spec). Grep confirmed no consumer
+counts exits via ``WHERE type = 'EXIT'``, so the new type creates no
+silent under-count.
+
+**Symptom (silent until grep):** ``logs/paper_trader_v4.log`` showed
+``Decision not written to DB: type 'PARTIAL_EXIT' not in
+['ENTRY', 'EXIT', 'REJECTED', 'SCAN', 'SKIP']`` — 56 occurrences
+across the two most recent log files.
+
+**Verification:** ``tests/test_trading_db_decisions_repo.py`` adds
+``test_log_partial_exit``; 9/9 pass. ruff / mypy --strict / pyright
+all clean.
+
+Net diff: +24 LOC (enum value + comment + test coverage) — bugfix
+exemption to the PR net-negative policy; no adjacent deletable code.
+
+Files: ``src/persistence/trading_db/repositories/decisions.py``,
+``src/persistence/trading_db/migrations/001_initial_schema.sql``,
+``tests/test_trading_db_decisions_repo.py``.
+
 ## v3.140.10 — Cleanup: drop deprecated `ibkr_live` from loader expected_sections (Bug #219) — 2026-05-19
 
 `src/config/loader.py`: removed ``"ibkr_live"`` from the

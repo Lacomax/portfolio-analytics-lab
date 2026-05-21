@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 CREATE INDEX IF NOT EXISTS idx_snapshots_portfolio_ts ON snapshots(portfolio, ts DESC);
 
--- (4) decisions: SCAN/SKIP/ENTRY/EXIT/REJECTED (append-only; no SQL CHECK on subtype — validated in Python)
+-- (4) decisions: SCAN/SKIP/ENTRY/EXIT/PARTIAL_EXIT/REJECTED (append-only; no SQL CHECK on type/subtype — validated in Python, see decisions.py VALID_TYPES)
 CREATE TABLE IF NOT EXISTS decisions (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     ts              TEXT NOT NULL,

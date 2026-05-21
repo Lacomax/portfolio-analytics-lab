@@ -22,6 +22,10 @@ VALID_TYPES: Final[frozenset[str]] = frozenset(
         "SKIP",
         "ENTRY",
         "EXIT",
+        # First-class type (not an EXIT subtype) for parity with
+        # position_events.event_type, which already treats PARTIAL_EXIT
+        # as a distinct event.
+        "PARTIAL_EXIT",
         "REJECTED",
     }
 )
