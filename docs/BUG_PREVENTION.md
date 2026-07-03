@@ -801,12 +801,12 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 ## 87. Commission Filter: Round-Trip Commission vs Position Value (v3.78.0)
 
 - **Pattern**: New `check_commission_viable()` filter rejects entries where round-trip commission exceeds a threshold percentage of position value. This prevents micro-positions where fees dominate P&L.
-- **Config**: `positions.commission_threshold_pct: 1.5` (default, 0 = disabled)
+- **Config**: `positions.commission_threshold_pct: 0.70` (v3.141.0: was 1.5; 0 = disabled)
 - **Formula**: `round_trip_commission / position_value > threshold_pct / 100` → reject
 - **Debugging**: If entries are blocked with reason "Commission X% > threshold Y%", check:
   - Is the position value too small? (min_position_value in config)
   - Is the commission model correct for the instrument type? (per-share vs percentage)
-  - Is the threshold too tight? (1.5% is conservative; 2-3% for small accounts)
+  - Is the threshold too tight? (v3.141.0: 0.70 is deliberately tight — it blocks EU stocks whose round-trip is ~1.02% of the $2,000 estimation basis; at 1.5 the gate passed every EU entry)
 - **Rule**: Commission filter runs AFTER position sizing but BEFORE other entry checks. It uses estimated position value from `equity * max_position_pct`, not actual shares * price.
 
 ## 88. Auto-Blacklist State Persists in Portfolio State (v3.78.0)

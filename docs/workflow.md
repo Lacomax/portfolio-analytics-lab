@@ -249,7 +249,7 @@ The exit engine polls every ~60 seconds and manages stops in-process.
 
 **Market scanning order** (priority):
 
-1. International stocks (European/Asian) -- best performer
+1. International stocks (European/Asian) -- best performer (v3.141.0: European entries now blocked by 0.70% commission gate; scan order unchanged)
 2. Leveraged ETFs -- profitable
 3. Crypto -- by tier (BTC/ETH first)
 4. US stocks -- evaluated last

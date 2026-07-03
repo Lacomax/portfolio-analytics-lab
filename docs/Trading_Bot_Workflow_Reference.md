@@ -261,7 +261,7 @@ Cache is used for BOTH live paper trading AND backtests (backtests also use it t
 
 | Priority | Market | Count | Rationale |
 |----------|--------|-------|-----------|
-| 0 (first) | International (EU/Asian/Emerging) | 154 | Best performer: +$3,934, 55.8% WR |
+| 0 (first) | International (EU/Asian/Emerging) | 154 | Best performer: +$3,934, 55.8% WR (v3.141.0: European entries now blocked by 0.70% commission gate; scan order unchanged) |
 | 0 | UCITS ETFs (.L/.DE) | 11 | Classified as international (same suffix) |
 | 1 | Leveraged ETFs | 11 | Profitable: +$78, 100% WR |
 | 3 | US Stocks | 110 | Worst performer: -$358, 23.5% WR |
@@ -789,8 +789,8 @@ technical scores. Without this scaling, forex would rarely pass the score thresh
 | 16 | Neutral Guard | Y | Y | Y | Y | Y |
 | 17 | No Existing Position | Y | Y | Y | Y | Y |
 | 18 | Position Limits | Y | Y | Y | Y | Y |
-| 19 | Commission < 1.5% | Y | Y | Y | Y | Y |
-| 20 | Profit:Fee >= 3.0x | Y | Y | Y | Y | Y |
+| 19 | Commission < 0.70% (v3.141.0) | Y | Y | Y | Y | Y |
+| 20 | Profit:Fee >= 10.0x (v3.141.0) | Y | Y | Y | Y | Y |
 | 21 | Auto-Blacklist | Y | Y | Y | Y | Y |
 | 22 | Daily Entry Limit | -- | -- | 6/day | 6/day | -- |
 | 23 | R:R (static 1.2 / dynamic) | 1.2 | 1.2 | 1.2 | 1.2 | DYN |
@@ -1043,7 +1043,7 @@ elif pnl_pct >= 2.0:
 **Dynamic Breakeven Calculation**:
 ```
 1. cost_pct = (entry_commission + exit_commission) / position_value * 100
-2. dynamic = cost_pct * buffer_multiplier (1.2)
+2. dynamic = cost_pct * buffer_multiplier (1.0; v3.141.0: was 1.2)
 3. result = max(base_pct, min(dynamic, ceiling_pct (2.0%)))
 ```
 

@@ -27,7 +27,7 @@ All portfolios share:
 - Per-portfolio kill switch: `/pause SMT` halts one portfolio, others continue (v3.116.0)
 - B5 Risk:Reward filter (no entry if R:R < 1.2)
 - Crypto time exit: 96h global (MAX 24h)
-- Commission-aware entry filter: skip if round-trip commission > 1.5% of position value
+- Commission-aware entry filter: skip if round-trip commission > 0.70% of position value (v3.141.0: was 1.5% — European stocks now blocked by design, EU RT ~1.02%)
 - Auto-blacklist: block symbols after 4 consecutive losses or -$100 cumulative (1-week cooldown)
 - Overnight hold override: international stocks hold Mon-Thu unless loss > 2% or VIX > 30
 - Excluded symbols: quantum stocks, poor-performing cryptos, 5 UK stocks (BP.L, GSK.L, IAG.L, MKS.L, MRO.L)
@@ -39,7 +39,7 @@ All portfolios share:
 | **Total** | 12 | Per portfolio |
 | **Stocks (total)** | 9 | US + International combined |
 | **US Stocks** | 2 | 23.5% WR - limited |
-| **International** | 7 | 55.8% WR - prioritized |
+| **International** | 7 | 55.8% WR - prioritized (v3.141.0: European entries blocked by 0.70% commission gate; Asian/Emerging unaffected) |
 | **Crypto** | 0 | EU IB: no spot crypto trading |
 | **Futures (CME)** | 4 | Separate pool, margin-based sizing |
 | **Forex** | 0 | IDEALPRO $25K min order — disabled |
@@ -52,7 +52,7 @@ Based on 2026-01-22 performance analysis. Futures, forex, and CFDs are evaluated
 
 | Priority | Market | Performance | Rationale |
 |----------|--------|-------------|-----------|
-| 1 | International | +$3,934, 55.8% WR | Best performer - evaluated first |
+| 1 | International | +$3,934, 55.8% WR | Best performer - evaluated first (v3.141.0: European entries now blocked by 0.70% commission gate; scan order unchanged) |
 | 2 | Leveraged ETFs | +$78, 100% WR | Profitable (few trades) |
 | 3 | Crypto | -$58, 74.2% WR | By tier (BTC/ETH first) |
 | 4 | Futures / Forex / CFDs / US Stocks | Various | Evaluated last (no priority ordering within this group) |

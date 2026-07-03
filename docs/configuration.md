@@ -762,6 +762,7 @@ portfolio_exit_overrides:
       us_stock:
         breakeven_pct: 1.0       # CPCV 2026-02-16: US stocks want later breakeven
       european:
+        breakeven_pct: 0.5       # v3.141.0: 1.0 -> 0.5 (live losers' median MFE 0.80% — 1.0 armed too late)
         stop_atr_minimum: 4.5    # CPCV 2026-02-22: European wants wider floor (was 3.0, reversed)
       cfd:
         stop_atr_minimum: 6.0    # CPCV 2026-02-22: CFDs want widest stops
