@@ -271,8 +271,8 @@ class Config:
             max_forex=p.get("max_forex", 0),
             max_cfds=p.get("max_cfds", 3),
             min_position_value=p.get("min_position_value", 200.0),
-            commission_threshold_pct=p.get("commission_threshold_pct", 1.5),
-            min_profit_fee_ratio=p.get("min_profit_fee_ratio", 3.0),
+            commission_threshold_pct=p.get("commission_threshold_pct", 0.70),
+            min_profit_fee_ratio=p.get("min_profit_fee_ratio", 10.0),
             max_risk_at_stop_pct=p.get("max_risk_at_stop_pct", 5.0),
         )
 
@@ -293,7 +293,7 @@ class Config:
             atr_trail_crypto=ts.get("crypto", 2.0),  # CPCV 2026-02-13 rerun
             atr_trail_leveraged=ts.get("leveraged", 3.0),
             breakeven_pct=e.get("breakeven_pct", 1.0),
-            breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.2),
+            breakeven_buffer_multiplier=e.get("breakeven_buffer_multiplier", 1.0),
             breakeven_ceiling_pct=e.get("breakeven_ceiling_pct", 2.0),
             tiered_enabled=tiered.get("enabled", True),
             tier1_profit_pct=tiered.get("tier1_profit_pct", 2.0),

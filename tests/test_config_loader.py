@@ -253,7 +253,8 @@ class TestConfigDefaults:
         assert self.cfg.exit.atr_trail_leveraged == 3.0
 
     def test_exit_breakeven_buffer_multiplier(self):
-        assert self.cfg.exit.breakeven_buffer_multiplier == 1.2
+        """config.yaml: 1.0 (2026-07-03: was 1.2, inflated trigger past losers' median MFE)."""
+        assert self.cfg.exit.breakeven_buffer_multiplier == 1.0
 
     def test_exit_breakeven_ceiling_pct(self):
         assert self.cfg.exit.breakeven_ceiling_pct == 2.0

@@ -5,6 +5,62 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v3.141.0 — strategy: Tier-1 entry/exit recalibration from loss post-mortem — 2026-07-03
+
+Data-driven recalibration from a full P&L autopsy of the 2026-04-15 →
+2026-05-27 window (892 closed trades, all 5 portfolios net-negative,
+total -$8,133 of which $4,229 was fees). Multi-agent diagnosis + adversarial
+verification (22 findings confirmed, 2 refuted). Three config-only levers
+shipped; estimated combined recovery ~$4,700–5,300 on the window
+(counterfactual, deduplicated across overlapping trade pools):
+
+1. **`positions.commission_threshold_pct: 1.5 → 0.70`** (~$4,100). EU stock
+   round-trip cost on the gate's $2,000 estimation basis is ~1.02%
+   ($4 min/side + 20 bps spread + 2×10 bps slippage, `config.yaml`
+   commissions), so at 1.5 the gate passed every structurally unviable EU
+   entry: the EU pool lost -$5,116 net (446 INTL trades paid $7.17/trade
+   in fees vs $2.48 US). At 0.70 EU entries are deterministically blocked
+   while ZC-FUT (+$699) and PLUG (+$143) stay viable; verified collateral
+   at 0.70 is only 9432.T (+$12) and MCL-FUT (-$6). Side effects accepted:
+   UCITS ETFs (.L/.DE) blocked (same losing pool), CARVER IB-live EU orders
+   stop (real IB charged ~$18/RT), `max_international` becomes de facto
+   Asian-only.
+2. **`positions.min_profit_fee_ratio: 3.0 → 10.0`** (~$300–600 incremental).
+   The gate benchmarks expected profit at the full 3×ATR target, but only
+   11% of trades exit at TARGET (dominant exits: trailing stops at avg
+   +$2.6) — at 3.0 the gate blocked zero historical entries. 10.0 blocks
+   ~52% of historical stock entries; intended (May traded 530 times for
+   -$6,268 vs April 362 for -$1,865).
+3. **Breakeven arming fix** (~$580 standalone, mostly overlapping #1):
+   `exit.breakeven_buffer_multiplier: 1.2 → 1.0` and CARVER
+   `market_overrides.european.breakeven_pct: 1.0 → 0.5`. Losers' median
+   MFE was +0.80%: the cost-inflated dynamic trigger sat just above the
+   typical favorable excursion, so 145 losers reached +0.5–1.0% and then
+   fell to the full stop (-$2,666) without ever arming breakeven.
+   `breakeven_ceiling_pct` deliberately NOT lowered (would invert the stop
+   above price for 36.5% of INTL trades); MAX line 258 override untouched
+   (dead code).
+
+**Deliberately NOT shipped** (needs owner decision, see post-mortem plan):
+`max_risk_at_stop_pct: 5.0 → 2.0` — confirmed it would kill the -$500-class
+futures hits, but it de facto disables all non-MET futures including the two
+best symbols (MES-FUT +$1,407, ZC-FUT +$699); that is a futures-policy call,
+not a config tweak. Tier-2 code changes (forming-bar drop in scanner,
+auto-blacklist resurrection, Friday entry gate, backtest honesty fixes) and
+Tier-3 structural decisions tracked separately.
+
+Config sync per Golden Rule #3: fallbacks updated in
+`src/config/dataclasses.py` (PositionLimits + ExitConfig),
+`src/config/loader.py`, `src/core/trading_config.py`. Tests: 11 fixtures in
+`tests/test_core_entry_filters.py` moved off SAP.DE (EU is now
+commission-blocked by design; European-bonus test disables the gate
+explicitly), `tests/test_config_loader.py` expectation 1.2 → 1.0.
+
+Files: `config.yaml`, `src/config/dataclasses.py`, `src/config/loader.py`,
+`src/core/trading_config.py`, `tests/test_core_entry_filters.py`,
+`tests/test_config_loader.py`, `CLAUDE.md`, `docs/configuration.md`,
+`docs/portfolios.md`, `docs/Trading_Bot_Workflow_Reference.md`.
+
 ## v3.140.11 — fix: persist PARTIAL_EXIT decisions to db.decisions — 2026-05-21
 
 ``src/paper_trading/exit_pipeline.py:657`` calls

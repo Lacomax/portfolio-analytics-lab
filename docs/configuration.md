@@ -42,8 +42,8 @@ positions:
   max_cfds: 3                 # Max CFD index positions (separate pool)
   max_position_pct: 0.20      # Max 20% equity per position
   min_position_value: 200     # Skip entries with position value < $200
-  commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
-  min_profit_fee_ratio: 3.0     # Skip entry if expected target profit < Nx round-trip commission (0=disabled)
+  commission_threshold_pct: 0.70  # Skip entry if round-trip commission > 0.70% of position value (0=disabled). v3.141.0: was 1.5 — EU RT ~1.02% means EU stocks are now blocked by design
+  min_profit_fee_ratio: 10.0    # Skip entry if expected target profit < Nx round-trip commission (0=disabled). v3.141.0: was 3.0 (blocked zero entries)
   max_risk_at_stop_pct: 5.0    # Skip entry if risk at stop > N% of equity (0=disabled)
 ```
 
@@ -179,7 +179,7 @@ signal_aware_trailing:
 ```yaml
 exit:
   breakeven_pct: 1.0                   # Move to breakeven at +1.0% profit (global default)
-  breakeven_buffer_multiplier: 1.2     # Buffer for dynamic breakeven (roundtrip_cost * 1.2)
+  breakeven_buffer_multiplier: 1.0     # Buffer for dynamic breakeven (roundtrip_cost * 1.0). v3.141.0: was 1.2 — inflated trigger sat above losers' median MFE (+0.80%)
   breakeven_ceiling_pct: 2.0           # Max breakeven threshold (cap at 2%)
   # Target: 3x ATR from entry (in unified scorer, not config)
   # Initial stop: 1.5-2.5x ATR (volatility-adaptive)

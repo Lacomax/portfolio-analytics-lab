@@ -375,7 +375,8 @@ class TestCheckVolume:
 
 class TestCanEnterConservative:
     def test_good_signal_enters(self):
-        signal = make_signal()
+        # US stock: EU symbols are commission-blocked at threshold 0.70% (2026-07-03)
+        signal = make_signal(symbol="AAPL")
         snap = make_snapshot(open_symbols=[])
         config = make_config()
         result = can_enter_conservative(signal, snap, config)
@@ -422,7 +423,8 @@ class TestCanEnterConservative:
         assert not result.can_enter
 
     def test_poor_risk_reward_rejected(self):
-        signal = make_signal(risk_reward=0.5)
+        # US stock so the R:R check fires (EU blocked earlier by commission gate)
+        signal = make_signal(symbol="AAPL", risk_reward=0.5)
         snap = make_snapshot()
         config = make_config()
         result = can_enter_conservative(signal, snap, config)
@@ -439,7 +441,7 @@ class TestCanEnterConservative:
 
     def test_short_direction(self):
         """CONSERVATIVE allows short signals (negative score)."""
-        signal = make_signal(score=-65)
+        signal = make_signal(symbol="AAPL", score=-65)
         snap = make_snapshot()
         config = make_config()
         result = can_enter_conservative(signal, snap, config)
@@ -449,7 +451,7 @@ class TestCanEnterConservative:
 
 class TestCanEnterSmart:
     def test_good_signal_enters(self):
-        signal = make_signal()
+        signal = make_signal(symbol="AAPL")
         snap = make_snapshot()
         config = make_config()
         # No DataFrame → momentum/volume pass automatically
@@ -491,7 +493,7 @@ class TestCanEnterSmart:
 class TestCanEnterHybrid:
     def test_stock_uses_carver_rules(self):
         """HYBRID: stocks use CARVER entry criteria."""
-        signal = make_signal(symbol="SAP.DE")
+        signal = make_signal(symbol="AAPL")
         snap = make_snapshot()
         config = make_config()
         result = can_enter_hybrid(signal, snap, config)
@@ -528,7 +530,7 @@ class TestCanEnterHybrid:
 
 class TestCanEnterCarver:
     def test_good_signal_enters(self):
-        signal = make_signal()
+        signal = make_signal(symbol="AAPL")
         snap = make_snapshot()
         config = make_config()
         result = can_enter_carver(signal, snap, config)
@@ -881,7 +883,7 @@ class TestCanEnterMaxDynamicRR:
         assert "MAX: R:R" in result.reason
 
     def test_stock_normal_vix(self):
-        signal = make_signal(symbol="SAP.DE", risk_reward=2.1, score=55)
+        signal = make_signal(symbol="AAPL", risk_reward=2.1, score=55)
         snap = make_snapshot(name="MAX")
         config = make_config_crypto()
         result = can_enter_max(signal, snap, config, vix_level=20.0)
@@ -990,7 +992,7 @@ class TestCanEnterMaxExtended:
     """Test MAX portfolio entry filter — extended scenarios."""
 
     def test_good_stock_signal_enters(self):
-        signal = make_signal(symbol="SAP.DE", score=65, risk_reward=2.0)
+        signal = make_signal(symbol="AAPL", score=65, risk_reward=2.0)
         snap = make_snapshot(name="MAX", open_symbols=[])
         config = make_config_crypto()
         result = can_enter_max(signal, snap, config, vix_level=20.0)
@@ -1072,7 +1074,8 @@ class TestCanEnterMaxExtended:
         assert not result.can_enter
 
     def test_low_efficiency_ratio_rejected(self):
-        signal = make_signal(efficiency_ratio=0.05)
+        # US stock so the efficiency check fires (EU blocked earlier by commission gate)
+        signal = make_signal(symbol="AAPL", efficiency_ratio=0.05)
         snap = make_snapshot(name="MAX", open_symbols=[])
         config = make_config_crypto()
         result = can_enter_max(signal, snap, config)
@@ -1080,7 +1083,7 @@ class TestCanEnterMaxExtended:
         assert "Choppy" in result.reason
 
     def test_short_direction(self):
-        signal = make_signal(score=-65, risk_reward=2.0)
+        signal = make_signal(symbol="AAPL", score=-65, risk_reward=2.0)
         snap = make_snapshot(name="MAX", open_symbols=[])
         config = make_config_crypto()
         result = can_enter_max(signal, snap, config)
@@ -1178,7 +1181,11 @@ class TestAllPortfoliosMaxPositions:
         """European symbol gets +1 bonus slot."""
         signal = make_signal(symbol="SAP.DE", risk_reward=2.0)
         snap = make_snapshot(name="MAX", num_positions=10, open_symbols=[])
-        config = make_config_crypto(positions=PositionLimits(max_total=10))
+        # commission gate disabled (0): this test targets the bonus-slot logic,
+        # not EU commission viability (EU blocked at threshold 0.70 since 2026-07-03)
+        config = make_config_crypto(
+            positions=PositionLimits(max_total=10, commission_threshold_pct=0)
+        )
         result = can_enter_max(signal, snap, config)
         assert result.can_enter
 

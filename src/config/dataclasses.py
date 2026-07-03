@@ -31,8 +31,8 @@ class PositionLimits:
     max_cfds: int = 3
     max_position_pct: float = 15.0  # percentage (15 = 15%)
     min_position_value: float = 200.0
-    commission_threshold_pct: float = 1.5
-    min_profit_fee_ratio: float = 3.0
+    commission_threshold_pct: float = 0.70
+    min_profit_fee_ratio: float = 10.0
     max_risk_at_stop_pct: float = 5.0
 
 
@@ -102,7 +102,7 @@ class ExitConfig:
     atr_trail_leveraged: float = 3.0
     # Breakeven
     breakeven_pct: float = 1.0  # CPCV 2026-02-13 converged
-    breakeven_buffer_multiplier: float = 1.2
+    breakeven_buffer_multiplier: float = 1.0
     breakeven_ceiling_pct: float = 2.0
     # Tiered trailing
     tiered_enabled: bool = True

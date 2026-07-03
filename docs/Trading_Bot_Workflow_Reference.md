@@ -712,17 +712,17 @@ technical scores. Without this scaling, forex would rarely pass the score thresh
 | Max CFDs | 3 | Separate pool |
 
 **Commission Viability** (`check_commission_viable()`, `config.yaml:19`):
-- Threshold: 1.5% of position value round-trip
+- Threshold: 0.70% of position value round-trip (v3.141.0: was 1.5% — passed every EU entry; EU RT ~1.02% means EU stocks are now blocked by design)
 - `roundtrip = entry_commission * 2`
 - `comm_pct = roundtrip / position_value`
-- Block if `comm_pct > 0.015`
+- Block if `comm_pct > 0.0070`
 
 **Profit-to-Fee Ratio** (`check_min_profit_fee_ratio()`):
-- Minimum ratio: 3.0x (`min_profit_fee_ratio: 3.0`)
+- Minimum ratio: 10.0x (`min_profit_fee_ratio: 10.0`; v3.141.0: was 3.0, which blocked zero historical entries — only 11% of trades reach the 3xATR target the gate assumes)
 - `expected_target_profit = target_price - entry_price` (per share)
 - `roundtrip_commission = entry_commission + exit_commission` (total round-trip)
-- Block if `expected_target_profit < roundtrip_commission * 3.0`
-- Ensures expected target profit >= 3x round-trip commission before entry
+- Block if `expected_target_profit < roundtrip_commission * 10.0`
+- Ensures expected target profit >= 10x round-trip commission before entry
 - Complements commission viability: that check guards cost as % of position, this guards cost vs expected reward
 
 **Auto-Blacklist** (`check_symbol_performance()`, `config.yaml:274-279`):

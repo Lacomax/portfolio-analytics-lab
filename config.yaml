@@ -16,8 +16,8 @@ positions:
   max_cfds: 3                # Maximum CFD index positions (separate pool)
   max_position_pct: 0.20     # Maximum % of equity per position (20%)
   min_position_value: 200    # Skip entries with position value < $200 (fees would eat profit)
-  commission_threshold_pct: 1.5  # Skip entry if round-trip commission > 1.5% of position value (0=disabled)
-  min_profit_fee_ratio: 3.0     # Skip entry if expected target profit < Nx round-trip commission (0=disabled)
+  commission_threshold_pct: 0.70  # Skip entry if round-trip commission > 0.70% of position value (0=disabled). 2026-07-03: 1.5->0.70 blocks structurally unviable EU entries (EU RT ~1.02% on $2K basis; EU pool lost -$5,116 net incl fees 4/15-5/27) while sparing ZC-FUT/PLUG
+  min_profit_fee_ratio: 10.0    # Skip entry if expected target profit < Nx round-trip commission (0=disabled). 2026-07-03: 3.0->10.0 — only 11% of trades reach the 3xATR target this gate assumes; at 3.0 it blocked zero entries
   max_risk_at_stop_pct: 5.0    # Skip entry if risk at stop > N% of equity (0=disabled)
 
 # =============================================================================
@@ -135,7 +135,7 @@ carver:
 # =============================================================================
 exit:
   breakeven_pct: 1.0        # CPCV 2026-02-13 rerun global default. CON=0.75, SMART=0.75, HYBRID=0.5 override.
-  breakeven_buffer_multiplier: 1.2  # Buffer for dynamic breakeven (roundtrip_cost * 1.2)
+  breakeven_buffer_multiplier: 1.0  # Buffer for dynamic breakeven (roundtrip_cost * 1.0). 2026-07-03: 1.2->1.0 — losers' median MFE 0.80% sat just under the inflated trigger; 145 losers reached +0.5-1.0% then fell to full stop (-$2,666)
   breakeven_ceiling_pct: 2.0        # Max breakeven threshold (cap at 2%)
   trailing_stop:
     stock: 2.0              # CPCV 2026-02-13 rerun global default. SMART=2.5, CARVER=2.5 override.
@@ -233,7 +233,7 @@ portfolio_exit_overrides:
         breakeven_pct: 0.75         # CPCV 2026-02-23: lowered from 1.0 (was too late)
         partial_exit_pct: 2.0       # CPCV 2026-02-23: US stocks want later partials (was global)
       european:
-        breakeven_pct: 1.0          # CPCV 2026-02-23: European wants latest breakeven
+        breakeven_pct: 0.5          # 2026-07-03: 1.0->0.5 — CPCV 2026-02-23 value fitted on stale engine; live losers' median MFE 0.80% means 1.0 armed too late
         partial_exit_pct: 2.0       # CPCV 2026-02-23: European wants later partials
         stop_atr_minimum: 4.5       # CPCV 2026-02-23: confirmed wider floor
       cfd:

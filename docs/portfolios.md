@@ -293,7 +293,7 @@ Affected checks: circuit breakers, EOD window, sector regime, calendar events, c
 
 ### Commission-Aware Entry Filter (v3.78.0)
 
-Skips entries where broker commission would eat too much of the position value. Configured via `positions.commission_threshold_pct: 1.5` (skip if round-trip commission > 1.5% of position value).
+Skips entries where broker commission would eat too much of the position value. Configured via `positions.commission_threshold_pct: 0.70` (skip if round-trip commission > 0.70% of position value). v3.141.0: tightened from 1.5 — at 1.5 the gate passed every structurally unviable EU entry (EU round-trip ~1.02% on the $2,000 estimation basis); at 0.70 European stocks are blocked by design.
 
 **Why this matters**: Small positions (near the $200 minimum) on international stocks with high per-share commissions can have 3-5% round-trip costs, making profitable exits nearly impossible.
 

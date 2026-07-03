@@ -562,8 +562,8 @@ class TradingConfig:
             # if the YAML positions section is ever missing during a partial load.
             max_position_pct=_safe_pct_convert(pos_raw.get("max_position_pct", 0.20)),
             min_position_value=pos_raw.get("min_position_value", 200.0),
-            commission_threshold_pct=pos_raw.get("commission_threshold_pct", 1.5),
-            min_profit_fee_ratio=pos_raw.get("min_profit_fee_ratio", 3.0),
+            commission_threshold_pct=pos_raw.get("commission_threshold_pct", 0.70),
+            min_profit_fee_ratio=pos_raw.get("min_profit_fee_ratio", 10.0),
             max_risk_at_stop_pct=pos_raw.get("max_risk_at_stop_pct", 5.0),
         )
 
@@ -576,7 +576,7 @@ class TradingConfig:
             atr_trail_crypto=ts_raw.get("crypto", 2.0),  # CPCV 2026-02-13 rerun
             atr_trail_leveraged=ts_raw.get("leveraged", 3.0),
             breakeven_pct=exit_raw.get("breakeven_pct", 1.0),
-            breakeven_buffer_multiplier=exit_raw.get("breakeven_buffer_multiplier", 1.2),
+            breakeven_buffer_multiplier=exit_raw.get("breakeven_buffer_multiplier", 1.0),
             breakeven_ceiling_pct=exit_raw.get("breakeven_ceiling_pct", 2.0),
             tiered_enabled=tiered_raw.get("enabled", True),
             tier1_profit_pct=tiered_raw.get("tier1_profit_pct", 2.0),
