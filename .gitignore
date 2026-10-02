@@ -164,3 +164,6 @@ IBCWin-3.23.0/
 # Claude Code internal (worktrees, lock files)
 /.claude/worktrees/
 /.claude/scheduled_tasks.lock
+
+# 13_Claude.ai reorganization (2026-10-02): old 09_Python/Tradebot moved here, not versioned
+_Legacy/
