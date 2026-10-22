@@ -421,3 +421,6 @@ Following the critical review of 2026-04-19, two process rules are now in force:
 2. **PR net-negative**: until `src_LOC:test_LOC` drops from 1.7:1 to 1:1 by **elimination** (not by adding tests), every maintenance PR must delete more LOC than it adds. New-feature PRs exempt but still delete-first for the code they touch.
 
 Lift conditions and full policy in `CONTRIBUTING.md`.
+
+<!-- Contexto importado de claude.ai -->
+@claude-web/PROYECTO.md

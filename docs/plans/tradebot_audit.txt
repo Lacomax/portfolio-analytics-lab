@@ -1,0 +1,118 @@
+  # TRADEBOT DEEP AUDIT v8 — Multi-Agent Parallel Execution
+
+  > **Modelo**: Opus 4.7 con max esfuerzo para todo. 10 agentes en paralelo.
+  > **Output**: `findings/AUDIT_[fecha].md` — cada agente escribe en `findings/AGENT_XX.md`
+
+  ---
+
+  ## REGLAS GLOBALES
+
+  - NO parar a preguntar. Decisiones autónomas. Corregir TODO sin esperar confirmación.
+  - Objetivo: arquitectura y calidad de codigo A++. Si no es A++, no has terminado.
+  - **ANTI-COMPACTACIÓN**: Cada agente escribe hallazgos en `findings/AGENT_XX.md` INMEDIATAMENTE. NUNCA
+  acumular en memoria.
+  - Al corregir, marcar "✅ CORREGIDO" en el archivo de findings correspondiente.
+  - Ejecutar `pytest` después de cada batch de fixes para detectar regresiones.
+  - Severidades: CRIT (pérdida de dinero/crash) > HIGH (correctness) > MED (resilience/logging) > LOW
+  (estilo/docs)
+  - Corregir TODAS las severidades (CRIT+HIGH+MED+LOW), no solo las críticas.
+  - Al terminar: consolidar en `findings/AUDIT_[fecha].md` y commit.
+
+  ---
+
+  ## AGENTES 1-3: CODE QUALITY & BUGS
+
+  Buscar exhaustivamente en todo `src/`, `cli/`, `scripts/`, root `.py`:
+  - Bugs activos, division by zero, off-by-one, race conditions
+  - Silent try/except (logger.debug en paths críticos → debe ser warning)
+  - `if x` vs `if x is not None` (0.0 es falsy en Python)
+  - Imports no usados / circulares / privados desde otros módulos
+  - Código muerto, variables duplicadas, getattr innecesarios
+  - Valores hardcodeados que deberían estar en config.yaml
+  - Config sync: verificar que config.yaml ↔ dataclasses.py ↔ loader.py ↔ trading_config.py están
+  sincronizados
+  - Type safety: `Any` que se puede narrower, `float | None` sin guard antes de aritmética
+  - Timezone-naive datetime.now() (debe ser datetime.now(tz=timezone.utc))
+
+  ---
+
+  ## AGENTE 4: ARQUITECTURA & DEAD FILES
+
+  1. Mapear organización y detectar: acoplamiento, archivos mal ubicados, duplicación
+  2. Buscar archivos obsoletos: scripts que referencian módulos borrados, .bak, temp files
+  3. Detectar funciones/clases no referenciadas desde ningún otro módulo
+  4. Verificar que __init__.py exports coinciden con el contenido real del paquete
+  5. Buscar TODOs/FIXMEs/HACKs en el código y evaluar si siguen siendo relevantes
+
+  ---
+
+  ## AGENTE 5: CONFIGURACIÓN & DEPENDENCIAS
+
+  - Config sync de 4 archivos (config.yaml + dataclasses + loader + trading_config)
+  - pyproject.toml: versiones pinned, dev vs prod deps separados
+  - .gitignore: verificar que no faltan patterns (caches, logs, secrets)
+  - Pre-commit hooks: verificar que cubren ruff + ruff-format + mypy + pytest
+
+  ---
+
+  ## AGENTE 6: ERROR HANDLING & RESILENCIA
+
+  - Patrones de manejo de errores: ¿consistentes? ¿fail-close en paths de trading?
+  - Circuit breakers: ¿funcionan correctamente? ¿se recuperan?
+  - Timeouts: ¿todas las llamadas externas (yfinance, IB API) tienen timeout?
+  - Logging: niveles apropiados (WARNING para trading-critical, DEBUG para diagnóstico)
+  - Notificaciones Telegram: ¿los errores críticos llegan?
+
+  ---
+
+  ## AGENTE 7: DATOS, ESTADO & PERSISTENCIA
+
+  - FileLock: ¿todos los lectores Y escritores de JSONs compartidos usan lock?
+  - State files: ¿schema consistent? ¿migración si cambia?
+  - Cache invalidation: ¿OHLCV cache se invalida correctamente?
+  - Heartbeat: ¿watchdog detecta daemons muertos?
+
+  ---
+
+  ## AGENTE 8: TESTING & COBERTURA
+
+  - Ejecutar `pytest -q` y documentar resultado exacto
+  - Detectar tests que mockean sys.modules a nivel de módulo (contaminación)
+  - Tests que dependen de orden de ejecución
+  - Módulos con <50% cobertura → priorizar
+  - Tests que no testean nada real (assertions triviales)
+
+  ---
+
+  ## AGENTE 9: DOCUMENTACIÓN
+
+  - Verificar que CLAUDE.md, configuration.md, portfolios.md reflejan config.yaml actual
+  - Verificar que CHANGELOG.md tiene la versión correcta
+  - Detectar docstrings que mencionan módulos/funciones renombrados o borrados
+  - BUG_PREVENTION.md: ¿hay bugs nuevos que deberían documentarse?
+
+  ---
+
+  ## AGENTE 10: E2E & TELEGRAM & DASHBOARD
+
+  - Trazar flujo completo: signal → entry → position → exit (paper + IB)
+  - Verificar todos los comandos Telegram funcionan con el estado actual
+  - Dashboard: verificar que /api/data devuelve JSON válido con todos los campos
+  - IPC entre daemons: close_requests.json, kill switch, heartbeat
+
+  ---
+
+  ## FLUJO
+
+  FASE 1: ANÁLISIS (10 agentes en paralelo)
+    → Cada agente escribe en findings/AGENT_XX.md inmediatamente
+    → Al terminar: consolidar en findings/AUDIT_[fecha].md
+
+  FASE 2: CORRECCIÓN (sin parar, sin preguntar)
+    → Corregir TODO: CRIT → HIGH → MED → LOW
+    → pytest después de cada batch
+    → Marcar "✅ CORREGIDO" en findings
+
+  FASE 3: DOCUMENTACIÓN & COMMIT
+    → Actualizar CHANGELOG.md, CLAUDE.md, version en pyproject.toml
+    → git add -A && git commit

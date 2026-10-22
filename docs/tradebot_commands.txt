@@ -1,0 +1,97 @@
+  ----------------------------------------
+  TAREAS PENDIENTES  
+  ----------------------------------------
+-Reddit investigation
+- Check: IB Account Management → Settings → Market Data Subscriptions → Taiwan Stock Exchange
+-  For reliable long-running monitors, use nohup bash scripts/monitor_loop.sh & or set up a Windows   Task Scheduler job instead of a background shell that depends on the session staying alive.
+-no entindo porque se espera al proximo ciclo. quiero que al hacer close se cierre todo, si hay que hacer una llamada extra a yahoo para ver el precio se hace, porque esperar al proximo ciclo?
+
+	--------------------------------------
+	REPETIR
+	--------------------------------------
+
+-revisa TODO.md y acaba de hacer lo que quede pendiente. lo demas lo borras, aqui solo queremos los puntos TODO abiertos. Con gusto puedes incluir tu algunos puntos que crees necesarios
+-revisa el ROADMAP y deja solo los proyectos del roadmap que quedan por delante.
+-mira los logs y busca errores y warnings de las ultimas 24h que no hayamos corregido ya
+-haz ruff + mypy --strict + pyright en todo el proyecto
+-mira en los logs de las ultimas 8 horas en busqueda de ERRORES o WARNINGS que necesiten atencion
+-/myCommit
+
+	---------------------------------------
+	COMANDOS
+	---------------------------------------
+	C:\IBC\StartTWS.bat
+	
+python backtests/cpcv_multi_portfolio.py --staged --signal-every-n 1 --skip-download -v
+python backtests/backtest_production_v2.py --unified --skip-download
+  python backtests/indicator_optimizer.py --skip-download                   # Fast (default, 16 cores)
+  python backtests/indicator_optimizer.py --no-fast           # Original path
+  python backtests/indicator_optimizer.py --workers 8         # Limit workers
+  python backtests/indicator_optimizer.py --market crypto     # Single market	
+  python backtests/indicator_optimizer.py --cv-full --gpu --skip-download
+
+
+
+
+ Verification
+ # 2. Quick smoke test without CV (same as before)
+ python backtests/indicator_optimizer.py --market cfd --pop-size 6 --n-gen 2
+
+ # 3. Quick smoke test with holdout CV
+ python backtests/indicator_optimizer.py --market cfd --pop-size 6 --n-gen 2 --cv
+
+ # 4. Verify IS vs OOS metrics appear in output and JSON
+ cat data/indicator_opt/results_*.json | python -m json.tool | grep -A5 "oos_metrics"
+
+ # 5. Full run with CV (production validation)
+ python backtests/indicator_optimizer.py --cv
+
+	
+	----------------------------------------
+	ARCHITECTURE
+	----------------------------------------
+	  
+  generate_signal(df)
+           ↓
+       validate_dataframe() + calculate_indicators()
+           ├─ EMAs (9, 21, 50)
+           ├─ MACD (12/26/9)
+           ├─ RSI (14)
+           ├─ ATR (14)
+           ├─ ADX (14)
+           ├─ Bollinger Bands (20, ±2σ)
+           ├─ ROC (5, 10, 20)
+           ├─ OBV + OBV EMA (20)
+           ├─ Efficiency Ratio (10)
+           └─ KAMA (2/30, slope 5)
+           ↓
+           ├─→ score_trend() → [-100, +100]
+           ├─→ score_momentum() → [-100, +100]
+           ├─→ score_volatility() → [-100, +100] + regime
+           ├─→ score_volume() → [-100, +100]
+           └─→ score_mean_reversion() → [-100, +100]
+           ↓
+       Determine Market Regime: ADX > 30? → trending/ranging weights
+           ↓
+       Combine with Weights: (T*0.35 + M*0.30 + ...) or (T*0.25 + M*0.25 + ...)
+           ↓
+       Apply Multipliers:
+           ├─ Counter-trend penalty (0.5)
+           ├─ Trend-aligned boost (1.15)
+           ├─ Choppy/moderate/trending market (0.6/0.8/1.1)
+           └─ Trend+momentum boost (1.2)
+           ↓
+       Clip to [-100, +100]
+           ↓
+       Derive: Direction, Confidence, Entry Quality
+           ↓
+       Calculate ATR multipliers by volatility percentile
+           ↓
+       Calculate: Stop Loss, Target, Risk:Reward
+           ↓
+       Return: TradingSignal {
+           score, direction, entry_quality, confidence,
+           price, stop_loss, target, risk_reward,
+           volatility_regime, position_size_mult,
+           efficiency_ratio, er_regime, kama, kama_slope
+       }

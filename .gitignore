@@ -167,3 +167,8 @@ IBCWin-3.23.0/
 
 # 13_Claude.ai reorganization (2026-10-02): old 09_Python/Tradebot moved here, not versioned
 _Legacy/
+
+# claude.ai context export (2026-10-22): personal conversations, local-only
+claude-web/
+# Personal scratch notes, local-only
+docs/commands.txt
