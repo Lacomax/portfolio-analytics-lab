@@ -1,5 +1,5 @@
   ----------------------------------------
-  TAREAS PENDIENTES  
+  TAREAS PENDIENTES
   ----------------------------------------
 -Reddit investigation
 - Check: IB Account Management → Settings → Market Data Subscriptions → Taiwan Stock Exchange
@@ -21,13 +21,13 @@
 	COMANDOS
 	---------------------------------------
 	C:\IBC\StartTWS.bat
-	
+
 python backtests/cpcv_multi_portfolio.py --staged --signal-every-n 1 --skip-download -v
 python backtests/backtest_production_v2.py --unified --skip-download
   python backtests/indicator_optimizer.py --skip-download                   # Fast (default, 16 cores)
   python backtests/indicator_optimizer.py --no-fast           # Original path
   python backtests/indicator_optimizer.py --workers 8         # Limit workers
-  python backtests/indicator_optimizer.py --market crypto     # Single market	
+  python backtests/indicator_optimizer.py --market crypto     # Single market
   python backtests/indicator_optimizer.py --cv-full --gpu --skip-download
 
 
@@ -46,11 +46,11 @@ python backtests/backtest_production_v2.py --unified --skip-download
  # 5. Full run with CV (production validation)
  python backtests/indicator_optimizer.py --cv
 
-	
+
 	----------------------------------------
 	ARCHITECTURE
 	----------------------------------------
-	  
+
   generate_signal(df)
            ↓
        validate_dataframe() + calculate_indicators()
