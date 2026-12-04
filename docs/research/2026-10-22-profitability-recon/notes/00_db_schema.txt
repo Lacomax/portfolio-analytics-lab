@@ -1,0 +1,52 @@
+﻿
+## breaker_events  rows=0
+   cols: id:INTEGER, ts:TEXT, portfolio:TEXT, breaker_type:TEXT, state:TEXT, reason:TEXT, metadata:TEXT
+   range[ts]: None -> None
+   by portfolio:
+
+## cash_events  rows=2,117
+   cols: id:INTEGER, ts:TEXT, portfolio:TEXT, delta_cash:REAL, reason:TEXT, source_table:TEXT, source_id:INTEGER, metadata:TEXT
+   range[ts]: 2026-04-28T16:19:08.989690+00:00 -> 2026-05-27T12:04:39.021381+00:00
+   by portfolio: SMART=527, HYBRID=511, CARVER=409, MAX=359, CONSERVATIVE=311
+
+## decisions  rows=3,648,661
+   cols: id:INTEGER, ts:TEXT, portfolio:TEXT, symbol:TEXT, type:TEXT, subtype:TEXT, reason:TEXT, details:TEXT, signal_score:REAL, signal_quality:TEXT, threshold_value:REAL, actual_value:REAL
+   range[ts]: 2026-04-28T17:17:21.064782+00:00 -> 2026-05-27T12:04:37.890010+00:00
+   by portfolio: HYBRID=766,763, SMART=761,561, CONSERVATIVE=749,447, MAX=700,619, CARVER=670,271
+   by type: SKIP=3,647,641, EXIT=599, ENTRY=404, PARTIAL_EXIT=17
+
+## position_events  rows=1,374
+   cols: id:INTEGER, ts:TEXT, portfolio:TEXT, symbol:TEXT, event_type:TEXT, delta_shares:REAL, price:REAL, stop_before:REAL, stop_after:REAL, metadata:TEXT
+   range[ts]: 2026-04-28T16:19:08.990687+00:00 -> 2026-05-27T12:04:39.021381+00:00
+   by portfolio: HYBRID=358, SMART=331, CARVER=261, MAX=230, CONSERVATIVE=194
+
+## positions  rows=19
+   cols: portfolio:TEXT, symbol:TEXT, entry_time:TEXT, direction:TEXT, entry_price:REAL, current_price:REAL, shares:REAL, original_shares:REAL, stop_loss:REAL, trailing_stop:REAL, target:REAL, entry_commission:REAL, at_breakeven:INTEGER, signal_quality:TEXT, signal_score:REAL, atr:REAL, highest_price:REAL, lowest_price:REAL, partial_exit_done:INTEGER, mae:REAL, mfe:REAL, trailing_resets:INTEGER, multiplier:REAL, contract_month:TEXT, margin_cost:REAL, ib_execution:TEXT, updated_at:TEXT
+   range[entry_time]: 2026-05-26T08:34:16.373308+00:00 -> 2026-05-26T08:34:32.869770+00:00
+   by portfolio: HYBRID=7, CONSERVATIVE=6, SMART=6
+
+## schema_migrations  rows=1
+   cols: version:INTEGER, applied_at:TEXT, description:TEXT
+
+## signals  rows=761,564
+   cols: id:INTEGER, symbol:TEXT, timestamp:TEXT, score:REAL, direction:TEXT, confidence:REAL, entry_quality:TEXT, price:REAL, stop_loss:REAL, target:REAL, risk_reward:REAL, recommendation:TEXT, components:TEXT, status:TEXT, notes:TEXT, trade_result:REAL, created_at:TEXT
+   range[timestamp]: 2026-04-28T17:22:26.157427+00:00 -> 2026-05-27T04:47:04.285121+00:00
+   range[created_at]: 2026-04-28 17:22:26 -> 2026-05-27 04:47:05
+   by status: new=761,564
+
+## snapshots  rows=130,500
+   cols: id:INTEGER, portfolio:TEXT, ts:TEXT, equity:REAL, cash:REAL, realized_pnl:REAL, unrealized_pnl:REAL, fees_total:REAL, open_positions:INTEGER, heat_pct:REAL, peak_equity:REAL, drawdown_pct:REAL, vix:REAL, consecutive_losses:INTEGER, cooling_until:TEXT, total_trades:INTEGER, wins:INTEGER, losses:INTEGER, total_commissions:REAL
+   range[ts]: 2026-04-28T16:19:08.984685+00:00 -> 2026-05-27T12:04:39.035392+00:00
+   by portfolio: CARVER=24,932, CONSERVATIVE=24,932, HYBRID=24,932, MAX=24,932, SMART=24,932, IB_LIVE=5,840
+
+## sqlite_sequence  rows=6
+   cols: name:, seq:
+
+## trades  rows=892
+   cols: id:INTEGER, portfolio:TEXT, symbol:TEXT, direction:TEXT, entry_ts:TEXT, exit_ts:TEXT, duration_hours:REAL, entry_price:REAL, exit_price:REAL, shares:REAL, pnl_gross:REAL, fees:REAL, pnl_net:REAL, exit_reason:TEXT, mae:REAL, mfe:REAL, signal_score:REAL, signal_quality:TEXT, multiplier:REAL, ib_execution:TEXT, signal_id:INTEGER, created_at:TEXT
+   range[created_at]: 2026-05-06 17:40:12 -> 2026-05-27 04:10:58
+   by portfolio: SMART=232, HYBRID=194, CARVER=179, MAX=154, CONSERVATIVE=133
+   by exit_reason: TRAILING_STOP=182, ExitReason.TRAILING_STOP=163, STOP_LOSS=85, FRIDAY_CLOSE (EU after 15:30 CEST)=69, ExitReason.STOP_LOSS=62, ExitReason.TARGET=61, FRIDAY_CLOSE (US after 15:30 EDT)=46, EOD_CLOSE (EU closes 17:30)=42, TARGET=38, FRIDAY_CLOSE (UK after 15:30 BST)=31, TIME_EXIT=22, FRIDAY_CLOSE (AU after 15:30 AEST)=20
+
+## page stats
+   dbstat unavailable: no such table: dbstat

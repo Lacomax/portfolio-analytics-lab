@@ -55,7 +55,7 @@ entry:
   carver:
     min_quality: "GOOD"      # EXCELLENT or GOOD
     min_score: 45            # Staged CPCV 2026-02-16: raised from 40 (all markets converge on 45)
-    executor: both           # paper | ib | both
+    executor: paper          # paper | ib | both (2026-10-23: was both; IB off until TWS/IBC and the IB paper account are checked)
   # Common filter for all portfolios (relaxed from 1.2 based on backtest - was blocking 54% of signals)
   min_risk_reward: 1.2        # Minimum Risk:Reward ratio to enter trade (was 1.1, then 1.0)
   # Efficiency Ratio filter (Perry Kaufman) - filters choppy markets
