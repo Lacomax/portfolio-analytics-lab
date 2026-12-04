@@ -172,3 +172,6 @@ _Legacy/
 claude-web/
 # Personal scratch notes, local-only
 docs/commands.txt
+
+# Claude Code local permissions (machine-specific, never versioned)
+.claude/settings.local.json
