@@ -313,31 +313,39 @@ def slide_startup(prs):
     steps = [
         (
             "Load Configuration",
-            "config.yaml parsed into 78 typed dataclasses\n"
-            "TradingConfig (frozen) + Config (loader) created\n"
-            "Single source of truth for all parameters",
+            (
+                "config.yaml parsed into 78 typed dataclasses\n"
+                "TradingConfig (frozen) + Config (loader) created\n"
+                "Single source of truth for all parameters"
+            ),
             ACCENT_BLUE,
         ),
         (
             "Initialize Components",
-            "HybridFetcher (Yahoo + IB data)\n"
-            "Scanner (signal scoring engine)\n"
-            "EntryPipeline + ExitPipeline\n"
-            "MarketRegimeDetector + TradingCalendar",
+            (
+                "HybridFetcher (Yahoo + IB data)\n"
+                "Scanner (signal scoring engine)\n"
+                "EntryPipeline + ExitPipeline\n"
+                "MarketRegimeDetector + TradingCalendar"
+            ),
             ACCENT_GREEN,
         ),
         (
             "Load State",
-            "StateManager reads data/paper_trading_v4.json\n"
-            "5 Portfolio objects restored (positions, trades, equity)\n"
-            "Validated watchlist loaded (444 active symbols)",
+            (
+                "StateManager reads data/paper_trading_v4.json\n"
+                "5 Portfolio objects restored (positions, trades, equity)\n"
+                "Validated watchlist loaded (444 active symbols)"
+            ),
             ACCENT_ORANGE,
         ),
         (
             "Enter Main Loop",
-            "5-minute scan cycle begins\n"
-            "Heartbeat file updated every 60s\n"
-            "Kill switch (STOP_TRADING) checked each cycle",
+            (
+                "5-minute scan cycle begins\n"
+                "Heartbeat file updated every 60s\n"
+                "Kill switch (STOP_TRADING) checked each cycle"
+            ),
             ACCENT_PURPLE,
         ),
     ]
@@ -559,34 +567,42 @@ def slide_exit_pipeline(prs):
         (
             "Stop Loss",
             ACCENT_RED,
-            "ATR-based stop placement\n"
-            "1.5x-2.5x ATR from entry\n"
-            "Volatility-adaptive distance\n"
-            "Immediate exit if breached",
+            (
+                "ATR-based stop placement\n"
+                "1.5x-2.5x ATR from entry\n"
+                "Volatility-adaptive distance\n"
+                "Immediate exit if breached"
+            ),
         ),
         (
             "Breakeven Move",
             ACCENT_ORANGE,
-            "Triggered at +1.0% profit\n"
-            "Stop moves to entry price\n"
-            "Eliminates downside risk\n"
-            "After this: only profit or flat",
+            (
+                "Triggered at +1.0% profit\n"
+                "Stop moves to entry price\n"
+                "Eliminates downside risk\n"
+                "After this: only profit or flat"
+            ),
         ),
         (
             "Trailing Stop",
             ACCENT_GREEN,
-            "2.0x ATR (stocks/crypto)\n"
-            "3.0x ATR (leveraged ETFs)\n"
-            "Tier 1: +2.0% profit -> 1.0x ATR\n"
-            "Tier 2: +4.0% profit -> 0.75x ATR",
+            (
+                "2.0x ATR (stocks/crypto)\n"
+                "3.0x ATR (leveraged ETFs)\n"
+                "Tier 1: +2.0% profit -> 1.0x ATR\n"
+                "Tier 2: +4.0% profit -> 0.75x ATR"
+            ),
         ),
         (
             "Target / Time",
             ACCENT_BLUE,
-            "Target: 3x ATR from entry\n"
-            "Time: Crypto 96h, Stocks 720h\n"
-            "Signal-aware (HYBRID/SMART):\n"
-            "  Re-evaluates before exiting",
+            (
+                "Target: 3x ATR from entry\n"
+                "Time: Crypto 96h, Stocks 720h\n"
+                "Signal-aware (HYBRID/SMART):\n"
+                "  Re-evaluates before exiting"
+            ),
         ),
     ]
 
@@ -606,23 +622,31 @@ def slide_exit_pipeline(prs):
     safety_items = [
         (
             "Circuit Breakers:",
-            "Daily loss -2%, Weekly loss -5%, Max drawdown -10% -> halt all entries. "
-            "Portfolio heat > 6% -> no new positions.",
+            (
+                "Daily loss -2%, Weekly loss -5%, Max drawdown -10% -> halt all entries. "
+                "Portfolio heat > 6% -> no new positions."
+            ),
         ),
         (
             "Smart Cooldown:",
-            "3 consecutive losses totaling > $3 -> 30-minute pause. "
-            "Prevents revenge trading after losing streaks.",
+            (
+                "3 consecutive losses totaling > $3 -> 30-minute pause. "
+                "Prevents revenge trading after losing streaks."
+            ),
         ),
         (
             "EOD Overnight Hold:",
-            "Skip same-day close for international stocks Mon-Thu "
-            "if loss < 2% and VIX < 30. Always close Fridays.",
+            (
+                "Skip same-day close for international stocks Mon-Thu "
+                "if loss < 2% and VIX < 30. Always close Fridays."
+            ),
         ),
         (
             "Partial Exits:",
-            "MAX portfolio: Take 50% profit at 2.0% gain (crypto). "
-            "CARVER: 50% at 3.5%. Locks in gains while keeping exposure.",
+            (
+                "MAX portfolio: Take 50% profit at 2.0% gain (crypto). "
+                "CARVER: 50% at 3.5%. Locks in gains while keeping exposure."
+            ),
         ),
     ]
     for label, desc in safety_items:

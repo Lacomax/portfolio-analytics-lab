@@ -68,6 +68,7 @@ from ibapi.client import EClient
 from ibapi.wrapper import EWrapper
 import threading
 
+
 class IBApp(EWrapper, EClient):
     def __init__(self):
         EClient.__init__(self, self)
@@ -80,8 +81,9 @@ class IBApp(EWrapper, EClient):
     def error(self, reqId, errorCode, errorString, advancedOrderReject=""):
         print(f"Error {reqId} {errorCode}: {errorString}")
 
+
 app = IBApp()
-app.connect('127.0.0.1', 7497, clientId=1)
+app.connect("127.0.0.1", 7497, clientId=1)
 
 # Start message processing thread
 api_thread = threading.Thread(target=app.run, daemon=True)
@@ -89,6 +91,7 @@ api_thread.start()
 
 # Wait for connection
 import time
+
 time.sleep(1)  # or better: use an Event() to wait for nextValidId
 ```
 
@@ -98,7 +101,7 @@ time.sleep(1)  # or better: use an Event() to wait for nextValidId
 from ib_insync import *
 
 ib = IB()
-ib.connect('127.0.0.1', 7497, clientId=1)
+ib.connect("127.0.0.1", 7497, clientId=1)
 
 # That's it. Connection is synchronous and blocking until ready.
 # ib_insync handles threading internally via asyncio event loop.
@@ -113,7 +116,7 @@ ib.disconnect()
 from ib_async import *
 
 ib = IB()
-ib.connect('127.0.0.1', 7497, clientId=1)
+ib.connect("127.0.0.1", 7497, clientId=1)
 # Same API as ib_insync, but maintained and updated
 ```
 
@@ -132,12 +135,14 @@ from ibapi.wrapper import EWrapper
 from ibapi.reader import EReader
 import threading
 
+
 class IBApp(EWrapper, EClient):
     def __init__(self):
         EClient.__init__(self, self)
 
+
 app = IBApp()
-app.connect('127.0.0.1', 7497, clientId=1)
+app.connect("127.0.0.1", 7497, clientId=1)
 
 # Manual EReader setup (alternative to app.run())
 reader = EReader(app.conn, app.msg_queue)
@@ -183,7 +188,8 @@ def error(self, reqId, errorCode, errorString, advancedOrderReject=""):
 def onDisconnected():
     print("Disconnected! Reconnecting...")
     ib.sleep(5)
-    ib.connect('127.0.0.1', 7497, clientId=1)
+    ib.connect("127.0.0.1", 7497, clientId=1)
+
 
 ib.disconnectedEvent += onDisconnected
 ```
@@ -205,6 +211,7 @@ Standard pattern: Create a class that inherits from BOTH:
 from ibapi.client import EClient
 from ibapi.wrapper import EWrapper
 
+
 class TradingApp(EWrapper, EClient):
     def __init__(self):
         EClient.__init__(self, self)
@@ -218,10 +225,12 @@ All requests use a `reqId` (integer) to match responses:
 # Send request with reqId=1
 app.reqContractDetails(1, contract)
 
+
 # Response arrives in callback with same reqId
 def contractDetails(self, reqId: int, contractDetails):
     if reqId == 1:
         print(contractDetails.contract.conId)
+
 
 def contractDetailsEnd(self, reqId: int):
     print(f"Request {reqId} complete")
@@ -462,21 +471,21 @@ from ib_insync import *  # or: from ib_async import *
 ib = IB()
 
 # Contract types (convenience classes)
-stock = Stock('AAPL', 'SMART', 'USD')
-forex = Forex('EURUSD')
-future = Future('ES', '20251219', 'CME')
-option = Option('SPY', '20250321', 500, 'C', 'SMART')
-cfd = CFD('IBUS30')
-bond = Bond(secIdType='ISIN', secId='US03076KAA60')
-crypto = Crypto('BTC', 'PAXOS', 'USD')
-index = Index('SPX', 'CBOE')
+stock = Stock("AAPL", "SMART", "USD")
+forex = Forex("EURUSD")
+future = Future("ES", "20251219", "CME")
+option = Option("SPY", "20250321", 500, "C", "SMART")
+cfd = CFD("IBUS30")
+bond = Bond(secIdType="ISIN", secId="US03076KAA60")
+crypto = Crypto("BTC", "PAXOS", "USD")
+index = Index("SPX", "CBOE")
 combo = Bag()  # for combo/spread orders
 
 # Order helper classes
-mkt = MarketOrder('BUY', 100)
-lmt = LimitOrder('BUY', 100, 150.00)
-stp = StopOrder('SELL', 100, 140.00)
-bracket = ib.bracketOrder('BUY', 100, 150.00, 160.00, 140.00)
+mkt = MarketOrder("BUY", 100)
+lmt = LimitOrder("BUY", 100, 150.00)
+stp = StopOrder("SELL", 100, 140.00)
+bracket = ib.bracketOrder("BUY", 100, 150.00, 160.00, 140.00)
 
 # Data objects (returned by API)
 # Ticker — live market data container
@@ -499,7 +508,7 @@ bracket = ib.bracketOrder('BUY', 100, 150.00, 160.00, 140.00)
 
 **Connection:**
 ```python
-ib.connect(host, port, clientId, timeout=4, readonly=False, account='')
+ib.connect(host, port, clientId, timeout=4, readonly=False, account="")
 ib.disconnect()
 ib.isConnected()
 ib.sleep(seconds)  # ALWAYS use instead of time.sleep()
@@ -516,14 +525,13 @@ contracts = ib.qualifyContracts(stock)  # fills conId, exchange, etc.
 details = ib.reqContractDetails(stock)
 
 # Search for contracts by pattern
-matches = ib.reqMatchingSymbols('AAPL')
+matches = ib.reqMatchingSymbols("AAPL")
 ```
 
 **Market Data:**
 ```python
 # Live streaming data
-ticker = ib.reqMktData(contract, genericTickList='', snapshot=False,
-                        regulatorySnapshot=False)
+ticker = ib.reqMktData(contract, genericTickList="", snapshot=False, regulatorySnapshot=False)
 # ticker is a Ticker object that updates in real-time
 # Access: ticker.bid, ticker.ask, ticker.last, ticker.volume, etc.
 
@@ -536,18 +544,18 @@ ib.cancelMktData(contract)
 # Historical data
 bars = ib.reqHistoricalData(
     contract,
-    endDateTime='',           # '' = now
-    durationStr='30 D',
-    barSizeSetting='1 hour',
-    whatToShow='TRADES',
+    endDateTime="",  # '' = now
+    durationStr="30 D",
+    barSizeSetting="1 hour",
+    whatToShow="TRADES",
     useRTH=True,
     formatDate=1,
-    keepUpToDate=False
+    keepUpToDate=False,
 )
 # Returns BarDataList — convert with: df = util.df(bars)
 
 # Real-time 5-second bars
-bars = ib.reqRealTimeBars(contract, 5, 'TRADES', useRTH=False)
+bars = ib.reqRealTimeBars(contract, 5, "TRADES", useRTH=False)
 # bars is a RealTimeBarList that updates live
 
 # Market depth (Level 2)
@@ -555,10 +563,10 @@ ticker = ib.reqMktDepth(contract, numRows=5)
 # Access: ticker.domBids, ticker.domAsks
 
 # Tick-by-tick
-ticker = ib.reqTickByTickData(contract, 'Last')  # 'Last', 'AllLast', 'BidAsk', 'MidPoint'
+ticker = ib.reqTickByTickData(contract, "Last")  # 'Last', 'AllLast', 'BidAsk', 'MidPoint'
 
 # Head timestamp
-ts = ib.reqHeadTimeStamp(contract, whatToShow='TRADES', useRTH=False)
+ts = ib.reqHeadTimeStamp(contract, whatToShow="TRADES", useRTH=False)
 
 # Set market data type
 ib.reqMarketDataType(3)  # 1=Live, 2=Frozen, 3=Delayed, 4=Delayed+Frozen
@@ -588,7 +596,7 @@ orders = ib.openOrders()
 trades = ib.trades()
 
 # Bracket order helper
-bracket = ib.bracketOrder('BUY', 100, limitPrice=150, takeProfitPrice=160, stopLossPrice=140)
+bracket = ib.bracketOrder("BUY", 100, limitPrice=150, takeProfitPrice=160, stopLossPrice=140)
 # Returns (parent, takeProfit, stopLoss) — place all three:
 for o in bracket:
     ib.placeOrder(contract, o)
@@ -616,7 +624,7 @@ ib.positions()  # returns list of Position
 ib.reqPnL(account)
 pnl_items = ib.pnl()  # returns list of PnL
 
-ib.reqPnLSingle(account, '', conId)
+ib.reqPnLSingle(account, "", conId)
 pnl_single = ib.pnlSingle()  # returns list of PnLSingle
 
 # Managed accounts
@@ -629,11 +637,7 @@ ib.managedAccounts()  # returns list of account strings
 xml = ib.reqScannerParameters()
 
 # Create and run scanner
-sub = ScannerSubscription(
-    instrument='STK',
-    locationCode='STK.US.MAJOR',
-    scanCode='TOP_PERC_GAIN'
-)
+sub = ScannerSubscription(instrument="STK", locationCode="STK.US.MAJOR", scanCode="TOP_PERC_GAIN")
 results = ib.reqScannerSubscription(sub)
 # Returns ScanDataList
 ```
@@ -657,6 +661,7 @@ ib_insync uses events from the `eventkit` library:
 def onPendingTickers(tickers):
     for t in tickers:
         print(f"{t.contract.symbol}: bid={t.bid}, ask={t.ask}")
+
 
 ib.pendingTickersEvent += onPendingTickers
 
@@ -700,22 +705,23 @@ ib.pendingTickersEvent -= onPendingTickers
 import asyncio
 from ib_insync import *
 
+
 async def main():
     ib = IB()
-    await ib.connectAsync('127.0.0.1', 7497, clientId=1)
+    await ib.connectAsync("127.0.0.1", 7497, clientId=1)
 
-    contract = Stock('AAPL', 'SMART', 'USD')
+    contract = Stock("AAPL", "SMART", "USD")
     await ib.qualifyContractsAsync(contract)
 
     # Async versions of all blocking methods
-    bars = await ib.reqHistoricalDataAsync(
-        contract, '', '30 D', '1 hour', 'TRADES', True)
+    bars = await ib.reqHistoricalDataAsync(contract, "", "30 D", "1 hour", "TRADES", True)
 
-    ticker = ib.reqMktData(contract, '', False, False)
+    ticker = ib.reqMktData(contract, "", False, False)
     await asyncio.sleep(2)
     print(f"Last: {ticker.last}")
 
     ib.disconnect()
+
 
 asyncio.run(main())
 # Or in Jupyter: util.startLoop(); then just use ib.connect(), etc.
@@ -727,23 +733,23 @@ asyncio.run(main())
 from ib_insync import util
 
 # Convert to pandas DataFrame
-df = util.df(bars)          # BarDataList → DataFrame
-df = util.df(tickers)       # list of Ticker → DataFrame
-df = util.df(positions)     # list of Position → DataFrame
+df = util.df(bars)  # BarDataList → DataFrame
+df = util.df(tickers)  # list of Ticker → DataFrame
+df = util.df(positions)  # list of Position → DataFrame
 
 # Jupyter support
-util.startLoop()            # patch asyncio for notebooks
+util.startLoop()  # patch asyncio for notebooks
 
 # Logging
 util.logToConsole(level=logging.INFO)
-util.logToFile('ib.log', level=logging.DEBUG)
+util.logToFile("ib.log", level=logging.DEBUG)
 
 # Date/time helpers
-util.formatIBDatetime(dt)   # datetime → IB format string
+util.formatIBDatetime(dt)  # datetime → IB format string
 
 # Misc
-util.isNan(value)           # check for NaN/infinity
-util.tree(obj)              # pretty-print object tree
+util.isNan(value)  # check for NaN/infinity
+util.tree(obj)  # pretty-print object tree
 ```
 
 ---
@@ -761,6 +767,7 @@ from ibapi.contract import Contract
 import threading
 import time
 
+
 class App(EWrapper, EClient):
     def __init__(self):
         EClient.__init__(self, self)
@@ -768,25 +775,31 @@ class App(EWrapper, EClient):
 
     def nextValidId(self, orderId):
         contract = Contract()
-        contract.symbol = 'AAPL'
-        contract.secType = 'STK'
-        contract.exchange = 'SMART'
-        contract.currency = 'USD'
-        self.reqHistoricalData(
-            1, contract, '', '30 D', '1 hour', 'TRADES', 1, 1, False, [])
+        contract.symbol = "AAPL"
+        contract.secType = "STK"
+        contract.exchange = "SMART"
+        contract.currency = "USD"
+        self.reqHistoricalData(1, contract, "", "30 D", "1 hour", "TRADES", 1, 1, False, [])
 
     def historicalData(self, reqId, bar):
-        self.data.append({
-            'date': bar.date, 'open': bar.open, 'high': bar.high,
-            'low': bar.low, 'close': bar.close, 'volume': bar.volume
-        })
+        self.data.append(
+            {
+                "date": bar.date,
+                "open": bar.open,
+                "high": bar.high,
+                "low": bar.low,
+                "close": bar.close,
+                "volume": bar.volume,
+            }
+        )
 
     def historicalDataEnd(self, reqId, start, end):
         print(f"Got {len(self.data)} bars")
         self.disconnect()
 
+
 app = App()
-app.connect('127.0.0.1', 7497, 1)
+app.connect("127.0.0.1", 7497, 1)
 threading.Thread(target=app.run, daemon=True).start()
 time.sleep(10)  # wait for data
 ```
@@ -797,10 +810,10 @@ time.sleep(10)  # wait for data
 from ib_insync import *
 
 ib = IB()
-ib.connect('127.0.0.1', 7497, clientId=1)
+ib.connect("127.0.0.1", 7497, clientId=1)
 
-contract = Stock('AAPL', 'SMART', 'USD')
-bars = ib.reqHistoricalData(contract, '', '30 D', '1 hour', 'TRADES', True)
+contract = Stock("AAPL", "SMART", "USD")
+bars = ib.reqHistoricalData(contract, "", "30 D", "1 hour", "TRADES", True)
 df = util.df(bars)
 print(f"Got {len(df)} bars")
 ib.disconnect()
@@ -858,90 +871,90 @@ from ibapi.contract import Contract
 
 # Stock
 contract = Contract()
-contract.symbol = 'AAPL'
-contract.secType = 'STK'
-contract.exchange = 'SMART'
-contract.currency = 'USD'
-contract.primaryExchange = 'NASDAQ'  # disambiguate for SMART routing
+contract.symbol = "AAPL"
+contract.secType = "STK"
+contract.exchange = "SMART"
+contract.currency = "USD"
+contract.primaryExchange = "NASDAQ"  # disambiguate for SMART routing
 
 # Forex
 contract = Contract()
-contract.symbol = 'EUR'
-contract.secType = 'CASH'
-contract.exchange = 'IDEALPRO'
-contract.currency = 'USD'
+contract.symbol = "EUR"
+contract.secType = "CASH"
+contract.exchange = "IDEALPRO"
+contract.currency = "USD"
 
 # Futures
 contract = Contract()
-contract.symbol = 'ES'
-contract.secType = 'FUT'
-contract.exchange = 'CME'
-contract.lastTradeDateOrContractMonth = '202512'  # YYYYMM or YYYYMMDD
-contract.currency = 'USD'
+contract.symbol = "ES"
+contract.secType = "FUT"
+contract.exchange = "CME"
+contract.lastTradeDateOrContractMonth = "202512"  # YYYYMM or YYYYMMDD
+contract.currency = "USD"
 
 # Continuous Futures
 contract = Contract()
-contract.symbol = 'ES'
-contract.secType = 'CONTFUT'
-contract.exchange = 'CME'
+contract.symbol = "ES"
+contract.secType = "CONTFUT"
+contract.exchange = "CME"
 
 # Options
 contract = Contract()
-contract.symbol = 'AAPL'
-contract.secType = 'OPT'
-contract.exchange = 'SMART'
-contract.lastTradeDateOrContractMonth = '20250321'
+contract.symbol = "AAPL"
+contract.secType = "OPT"
+contract.exchange = "SMART"
+contract.lastTradeDateOrContractMonth = "20250321"
 contract.strike = 200
-contract.right = 'C'  # 'C' for Call, 'P' for Put
-contract.multiplier = '100'
-contract.currency = 'USD'
+contract.right = "C"  # 'C' for Call, 'P' for Put
+contract.multiplier = "100"
+contract.currency = "USD"
 
 # CFD
 contract = Contract()
-contract.symbol = 'IBUS30'
-contract.secType = 'CFD'
-contract.exchange = 'SMART'
-contract.currency = 'USD'
+contract.symbol = "IBUS30"
+contract.secType = "CFD"
+contract.exchange = "SMART"
+contract.currency = "USD"
 
 # Bond
 contract = Contract()
-contract.secIdType = 'ISIN'
-contract.secId = 'US03076KAA60'
-contract.exchange = 'SMART'
+contract.secIdType = "ISIN"
+contract.secId = "US03076KAA60"
+contract.exchange = "SMART"
 
 # Crypto
 contract = Contract()
-contract.symbol = 'BTC'
-contract.secType = 'CRYPTO'
-contract.exchange = 'PAXOS'
-contract.currency = 'USD'
+contract.symbol = "BTC"
+contract.secType = "CRYPTO"
+contract.exchange = "PAXOS"
+contract.currency = "USD"
 
 # Index
 contract = Contract()
-contract.symbol = 'SPX'
-contract.secType = 'IND'
-contract.exchange = 'CBOE'
-contract.currency = 'USD'
+contract.symbol = "SPX"
+contract.secType = "IND"
+contract.exchange = "CBOE"
+contract.currency = "USD"
 
 # By ConId (most reliable)
 contract = Contract()
 contract.conId = 265598  # AAPL
-contract.exchange = 'SMART'
+contract.exchange = "SMART"
 ```
 
 **ib_insync (convenience classes):**
 ```python
-stock = Stock('AAPL', 'SMART', 'USD')
-stock_specific = Stock('AAPL', 'SMART', 'USD', primaryExchange='NASDAQ')
-forex = Forex('EURUSD')
-future = Future('ES', '202512', 'CME')
-cont_future = ContFuture('ES', 'CME')
-option = Option('AAPL', '20250321', 200, 'C', 'SMART')
-cfd = CFD('IBUS30')
-bond = Bond(secIdType='ISIN', secId='US03076KAA60')
-crypto = Crypto('BTC', 'PAXOS', 'USD')
-index = Index('SPX', 'CBOE')
-by_conid = Contract(conId=265598, exchange='SMART')
+stock = Stock("AAPL", "SMART", "USD")
+stock_specific = Stock("AAPL", "SMART", "USD", primaryExchange="NASDAQ")
+forex = Forex("EURUSD")
+future = Future("ES", "202512", "CME")
+cont_future = ContFuture("ES", "CME")
+option = Option("AAPL", "20250321", 200, "C", "SMART")
+cfd = CFD("IBUS30")
+bond = Bond(secIdType="ISIN", secId="US03076KAA60")
+crypto = Crypto("BTC", "PAXOS", "USD")
+index = Index("SPX", "CBOE")
+by_conid = Contract(conId=265598, exchange="SMART")
 ```
 
 ### 5.2 Contract Qualification
@@ -1001,22 +1014,22 @@ from ib_insync import *
 
 # Stock spread (pairs trade)
 contract = Contract()
-contract.symbol = 'SPY'
-contract.secType = 'BAG'
-contract.exchange = 'SMART'
-contract.currency = 'USD'
+contract.symbol = "SPY"
+contract.secType = "BAG"
+contract.exchange = "SMART"
+contract.currency = "USD"
 
 leg1 = ComboLeg()
 leg1.conId = spy_conid
 leg1.ratio = 1
-leg1.action = 'BUY'
-leg1.exchange = 'SMART'
+leg1.action = "BUY"
+leg1.exchange = "SMART"
 
 leg2 = ComboLeg()
 leg2.conId = qqq_conid
 leg2.ratio = 1
-leg2.action = 'SELL'
-leg2.exchange = 'SMART'
+leg2.action = "SELL"
+leg2.exchange = "SMART"
 
 contract.comboLegs = [leg1, leg2]
 ```
@@ -1048,10 +1061,10 @@ ib.reqMarketDataType(3)  # Switch to delayed if no live subscription
 
 **ib_insync:**
 ```python
-contract = Stock('AAPL', 'SMART', 'USD')
+contract = Stock("AAPL", "SMART", "USD")
 ib.qualifyContracts(contract)
 
-ticker = ib.reqMktData(contract, '233,236', False, False)
+ticker = ib.reqMktData(contract, "233,236", False, False)
 
 # Wait for data to populate
 ib.sleep(2)
@@ -1077,16 +1090,19 @@ ib.cancelMktData(contract)
 **ibapi:**
 ```python
 # reqMktData(reqId, contract, genericTickList, snapshot, regulatorySnapshot, mktDataOptions)
-app.reqMktData(1, contract, '233,236', False, False, [])
+app.reqMktData(1, contract, "233,236", False, False, [])
+
 
 # Callbacks:
 def tickPrice(self, reqId, tickType, price, attrib):
     # tickType: 1=BID, 2=ASK, 4=LAST, 6=HIGH, 7=LOW, 9=CLOSE, 14=OPEN
     pass
 
+
 def tickSize(self, reqId, tickType, size):
     # tickType: 0=BID_SIZE, 3=ASK_SIZE, 5=LAST_SIZE, 8=VOLUME
     pass
+
 
 # Cancel
 app.cancelMktData(1)
@@ -1150,13 +1166,13 @@ app.cancelMktData(1)
 ```python
 bars = ib.reqHistoricalData(
     contract,
-    endDateTime='',           # '' = current time
-    durationStr='30 D',       # how far back
-    barSizeSetting='1 hour',  # bar granularity
-    whatToShow='TRADES',
-    useRTH=True,              # Regular Trading Hours only
-    formatDate=1,             # 1=yyyyMMdd HH:mm:ss, 2=epoch
-    keepUpToDate=False         # True = subscribe to live updates
+    endDateTime="",  # '' = current time
+    durationStr="30 D",  # how far back
+    barSizeSetting="1 hour",  # bar granularity
+    whatToShow="TRADES",
+    useRTH=True,  # Regular Trading Hours only
+    formatDate=1,  # 1=yyyyMMdd HH:mm:ss, 2=epoch
+    keepUpToDate=False,  # True = subscribe to live updates
 )
 
 df = util.df(bars)
@@ -1168,23 +1184,26 @@ df = util.df(bars)
 app.reqHistoricalData(
     reqId=1,
     contract=contract,
-    endDateTime='',
-    durationStr='30 D',
-    barSizeSetting='1 hour',
-    whatToShow='TRADES',
+    endDateTime="",
+    durationStr="30 D",
+    barSizeSetting="1 hour",
+    whatToShow="TRADES",
     useRTH=1,
     formatDate=1,
     keepUpToDate=False,
-    chartOptions=[]
+    chartOptions=[],
 )
+
 
 def historicalData(self, reqId, bar):
     # bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume,
     # bar.wap, bar.barCount
     pass
 
+
 def historicalDataEnd(self, reqId, start, end):
     pass
+
 
 # If keepUpToDate=True:
 def historicalDataUpdate(self, reqId, bar):
@@ -1219,14 +1238,15 @@ Only 5-second bars available via API:
 
 ```python
 # ib_insync
-bars = ib.reqRealTimeBars(contract, 5, 'TRADES', useRTH=False)
+bars = ib.reqRealTimeBars(contract, 5, "TRADES", useRTH=False)
 # bars is a RealTimeBarList that auto-updates
 
 bars.updateEvent += lambda bars, hasNewBar: print(bars[-1])
 
 # ibapi
-app.reqRealTimeBars(1, contract, 5, 'TRADES', False, [])
+app.reqRealTimeBars(1, contract, 5, "TRADES", False, [])
 # barSize param must be 5
+
 
 def realtimeBar(self, reqId, time, open_, high, low, close, volume, wap, count):
     pass
@@ -1236,18 +1256,20 @@ def realtimeBar(self, reqId, time, open_, high, low, close, volume, wap, count):
 
 ```python
 # ib_insync
-ticker = ib.reqTickByTickData(contract, 'AllLast')
+ticker = ib.reqTickByTickData(contract, "AllLast")
 # tickTypes: 'Last', 'AllLast', 'BidAsk', 'MidPoint'
 
 # ibapi
-app.reqTickByTickData(1, contract, 'AllLast', 0, False)
+app.reqTickByTickData(1, contract, "AllLast", 0, False)
 
-def tickByTickAllLast(self, reqId, tickType, time, price, size,
-                       tickAttribLast, exchange, specialConditions):
+
+def tickByTickAllLast(
+    self, reqId, tickType, time, price, size, tickAttribLast, exchange, specialConditions
+):
     pass
 
-def tickByTickBidAsk(self, reqId, time, bidPrice, askPrice,
-                      bidSize, askSize, tickAttribBidAsk):
+
+def tickByTickBidAsk(self, reqId, time, bidPrice, askPrice, bidSize, askSize, tickAttribBidAsk):
     pass
 ```
 
@@ -1260,6 +1282,7 @@ ticker = ib.reqMktDepth(contract, numRows=5, isSmartDepth=True)
 
 # ibapi
 app.reqMktDepth(1, contract, 5, True, [])
+
 
 def updateMktDepth(self, reqId, position, operation, side, price, size):
     # operation: 0=insert, 1=update, 2=delete
@@ -1276,19 +1299,19 @@ def updateMktDepth(self, reqId, position, operation, side, price, size):
 **ib_insync helper classes:**
 ```python
 # Market Order
-order = MarketOrder('BUY', 100)
+order = MarketOrder("BUY", 100)
 
 # Limit Order
-order = LimitOrder('BUY', 100, 150.00)
+order = LimitOrder("BUY", 100, 150.00)
 
 # Stop Order
-order = StopOrder('SELL', 100, 140.00)
+order = StopOrder("SELL", 100, 140.00)
 
 # Stop Limit
 order = Order()
-order.action = 'SELL'
+order.action = "SELL"
 order.totalQuantity = 100
-order.orderType = 'STP LMT'
+order.orderType = "STP LMT"
 order.lmtPrice = 139.50
 order.auxPrice = 140.00  # trigger/stop price
 ```
@@ -1298,14 +1321,14 @@ order.auxPrice = 140.00  # trigger/stop price
 from ibapi.order import Order
 
 order = Order()
-order.action = 'BUY'         # 'BUY' or 'SELL'
-order.totalQuantity = 100     # number of shares/contracts
-order.orderType = 'LMT'      # order type string
-order.lmtPrice = 150.00      # limit price
-order.auxPrice = 0.0          # stop price (for STP orders)
-order.tif = 'GTC'             # time in force
-order.outsideRth = True       # allow outside regular hours
-order.transmit = True         # transmit immediately
+order.action = "BUY"  # 'BUY' or 'SELL'
+order.totalQuantity = 100  # number of shares/contracts
+order.orderType = "LMT"  # order type string
+order.lmtPrice = 150.00  # limit price
+order.auxPrice = 0.0  # stop price (for STP orders)
+order.tif = "GTC"  # time in force
+order.outsideRth = True  # allow outside regular hours
+order.transmit = True  # transmit immediately
 ```
 
 ### 7.2 Order Type Strings
@@ -1350,11 +1373,7 @@ order.transmit = True         # transmit immediately
 ```python
 # ib_insync
 bracket = ib.bracketOrder(
-    action='BUY',
-    quantity=100,
-    limitPrice=150.00,
-    takeProfitPrice=160.00,
-    stopLossPrice=140.00
+    action="BUY", quantity=100, limitPrice=150.00, takeProfitPrice=160.00, stopLossPrice=140.00
 )
 # Returns (parent, takeProfit, stopLoss)
 
@@ -1367,18 +1386,18 @@ for o in bracket:
 # Parent order
 parent = Order()
 parent.orderId = app.nextOrderId
-parent.action = 'BUY'
+parent.action = "BUY"
 parent.totalQuantity = 100
-parent.orderType = 'LMT'
+parent.orderType = "LMT"
 parent.lmtPrice = 150.00
 parent.transmit = False  # DON'T transmit yet
 
 # Take profit
 tp = Order()
 tp.orderId = parent.orderId + 1
-tp.action = 'SELL'
+tp.action = "SELL"
 tp.totalQuantity = 100
-tp.orderType = 'LMT'
+tp.orderType = "LMT"
 tp.lmtPrice = 160.00
 tp.parentId = parent.orderId
 tp.transmit = False  # DON'T transmit yet
@@ -1386,9 +1405,9 @@ tp.transmit = False  # DON'T transmit yet
 # Stop loss (LAST child → transmit=True triggers all)
 sl = Order()
 sl.orderId = parent.orderId + 2
-sl.action = 'SELL'
+sl.action = "SELL"
 sl.totalQuantity = 100
-sl.orderType = 'STP'
+sl.orderType = "STP"
 sl.auxPrice = 140.00
 sl.parentId = parent.orderId
 sl.transmit = True  # This triggers transmission of ALL bracket orders
@@ -1403,12 +1422,12 @@ app.placeOrder(sl.orderId, contract, sl)
 ### 7.5 OCA (One Cancels All) Groups
 
 ```python
-order1 = LimitOrder('BUY', 100, 148.00)
-order1.ocaGroup = 'my_oca_group_1'
+order1 = LimitOrder("BUY", 100, 148.00)
+order1.ocaGroup = "my_oca_group_1"
 order1.ocaType = 1  # 1=Cancel with Block, 2=Reduce with Block, 3=Reduce without Block
 
-order2 = LimitOrder('BUY', 100, 147.00)
-order2.ocaGroup = 'my_oca_group_1'
+order2 = LimitOrder("BUY", 100, 147.00)
+order2.ocaGroup = "my_oca_group_1"
 order2.ocaType = 1
 ```
 
@@ -1416,19 +1435,23 @@ order2.ocaType = 1
 
 ```python
 from ibapi.order_condition import (
-    PriceCondition, TimeCondition, MarginCondition,
-    ExecutionCondition, VolumeCondition, PercentChangeCondition
+    PriceCondition,
+    TimeCondition,
+    MarginCondition,
+    ExecutionCondition,
+    VolumeCondition,
+    PercentChangeCondition,
 )
 
 order = Order()
-order.action = 'BUY'
+order.action = "BUY"
 order.totalQuantity = 100
-order.orderType = 'MKT'
+order.orderType = "MKT"
 
 # Price condition: trigger when SPY > 500
 price_cond = PriceCondition()
 price_cond.conId = 756733  # SPY conId
-price_cond.exchange = 'SMART'
+price_cond.exchange = "SMART"
 price_cond.isMore = True
 price_cond.price = 500.0
 price_cond.triggerMethod = 0  # 0=default, 1=double bid/ask, 2=last, 3=double last
@@ -1436,10 +1459,10 @@ price_cond.triggerMethod = 0  # 0=default, 1=double bid/ask, 2=last, 3=double la
 # Time condition
 time_cond = TimeCondition()
 time_cond.isMore = True
-time_cond.time = '20250301 10:00:00 US/Eastern'
+time_cond.time = "20250301 10:00:00 US/Eastern"
 
 order.conditions = [price_cond]
-order.conditionsIgnoreRth = True   # Check conditions outside RTH
+order.conditionsIgnoreRth = True  # Check conditions outside RTH
 order.conditionsCancelOrder = False  # Cancel if condition not met
 ```
 
@@ -1450,41 +1473,41 @@ from ibapi.tag_value import TagValue
 
 # Adaptive algo
 order = Order()
-order.action = 'BUY'
+order.action = "BUY"
 order.totalQuantity = 100
-order.orderType = 'LMT'
+order.orderType = "LMT"
 order.lmtPrice = 150.00
-order.algoStrategy = 'Adaptive'
-order.algoParams = [TagValue('adaptivePriority', 'Normal')]
+order.algoStrategy = "Adaptive"
+order.algoParams = [TagValue("adaptivePriority", "Normal")]
 # adaptivePriority: 'Patient', 'Normal', 'Urgent'
 
 # TWAP algo
 order = Order()
-order.action = 'BUY'
+order.action = "BUY"
 order.totalQuantity = 1000
-order.orderType = 'LMT'
+order.orderType = "LMT"
 order.lmtPrice = 150.00
-order.algoStrategy = 'Twap'
+order.algoStrategy = "Twap"
 order.algoParams = [
-    TagValue('strategyType', 'MarketTime'),
-    TagValue('startTime', '09:30:00 US/Eastern'),
-    TagValue('endTime', '16:00:00 US/Eastern'),
-    TagValue('allowPastEndTime', '1')
+    TagValue("strategyType", "MarketTime"),
+    TagValue("startTime", "09:30:00 US/Eastern"),
+    TagValue("endTime", "16:00:00 US/Eastern"),
+    TagValue("allowPastEndTime", "1"),
 ]
 
 # VWAP algo
 order = Order()
-order.action = 'BUY'
+order.action = "BUY"
 order.totalQuantity = 1000
-order.orderType = 'LMT'
+order.orderType = "LMT"
 order.lmtPrice = 150.00
-order.algoStrategy = 'Vwap'
+order.algoStrategy = "Vwap"
 order.algoParams = [
-    TagValue('maxPctVol', '0.1'),
-    TagValue('startTime', '09:30:00 US/Eastern'),
-    TagValue('endTime', '16:00:00 US/Eastern'),
-    TagValue('allowPastEndTime', '1'),
-    TagValue('noTakeLiq', '1')
+    TagValue("maxPctVol", "0.1"),
+    TagValue("startTime", "09:30:00 US/Eastern"),
+    TagValue("endTime", "16:00:00 US/Eastern"),
+    TagValue("allowPastEndTime", "1"),
+    TagValue("noTakeLiq", "1"),
 ]
 
 # Common IB algos: 'Adaptive', 'Twap', 'Vwap', 'ArrivalPx',
@@ -1517,7 +1540,7 @@ Also available: **Jefferies algos** (`JefferiesVWAP`, etc.) and **CSFB algos** f
 
 ```python
 # ib_insync
-order = LimitOrder('BUY', 100, 150.00)
+order = LimitOrder("BUY", 100, 150.00)
 order.whatIf = True
 trade = ib.placeOrder(contract, order)
 # trade.orderState contains: initMarginBefore, initMarginChange,
@@ -1538,7 +1561,7 @@ print(trade.orderStatus.filled)
 print(trade.orderStatus.remaining)
 print(trade.orderStatus.avgFillPrice)
 print(trade.fills)  # list of Fill objects
-print(trade.log)    # list of TradeLogEntry
+print(trade.log)  # list of TradeLogEntry
 
 # Wait for fill
 while not trade.isDone():
@@ -1565,7 +1588,7 @@ summary = ib.accountSummary()
 
 # Filter specific tags
 for av in summary:
-    if av.tag in ('NetLiquidation', 'TotalCashValue', 'BuyingPower'):
+    if av.tag in ("NetLiquidation", "TotalCashValue", "BuyingPower"):
         print(f"{av.tag}: {av.value} {av.currency}")
 ```
 
@@ -1580,7 +1603,7 @@ values = ib.accountValues()
 # Returns list of AccountValue
 
 # ibapi
-app.reqAccountUpdates(True, 'DU123456')  # True=subscribe, account code
+app.reqAccountUpdates(True, "DU123456")  # True=subscribe, account code
 # Callbacks:
 # updateAccountValue(key, val, currency, accountName)
 # updatePortfolio(contract, position, marketPrice, marketValue,
@@ -1588,7 +1611,7 @@ app.reqAccountUpdates(True, 'DU123456')  # True=subscribe, account code
 # accountDownloadEnd(accountName)
 
 # Cancel:
-app.reqAccountUpdates(False, 'DU123456')
+app.reqAccountUpdates(False, "DU123456")
 ```
 
 **Important**: Only ONE account can be subscribed at a time via reqAccountUpdates. For multiple accounts, use reqPositions or reqAccountUpdatesMulti.
@@ -1605,8 +1628,12 @@ for p in positions:
 
 # ibapi
 app.reqPositions()
+
+
 def position(self, account, contract, position, avgCost):
     print(f"{contract.symbol}: {position} @ {avgCost}")
+
+
 def positionEnd(self):
     print("All positions received")
 ```
@@ -1616,23 +1643,28 @@ def positionEnd(self):
 ```python
 # ib_insync
 # Account-level PnL
-ib.reqPnL('DU123456', '')
+ib.reqPnL("DU123456", "")
 ib.sleep(1)
 pnl_list = ib.pnl()
 # PnL(account, modelCode, dailyPnL, unrealizedPnL, realizedPnL)
 
 # Per-position PnL
-ib.reqPnLSingle('DU123456', '', conId=265598)
+ib.reqPnLSingle("DU123456", "", conId=265598)
 ib.sleep(1)
 singles = ib.pnlSingle()
 # PnLSingle(account, modelCode, conId, dailyPnL, unrealizedPnL, realizedPnL, position, value)
 
 # ibapi
-app.reqPnL(1, 'DU123456', '')
+app.reqPnL(1, "DU123456", "")
+
+
 def pnl(self, reqId, dailyPnL, unrealizedPnL, realizedPnL):
     pass
 
-app.reqPnLSingle(2, 'DU123456', '', 265598)
+
+app.reqPnLSingle(2, "DU123456", "", 265598)
+
+
 def pnlSingle(self, reqId, pos, dailyPnL, unrealizedPnL, realizedPnL, value):
     pass
 ```
@@ -1656,11 +1688,7 @@ app.reqScannerParameters()  # ibapi → received in scannerParameters(xml) callb
 # ib_insync
 from ib_insync import ScannerSubscription
 
-sub = ScannerSubscription(
-    instrument='STK',
-    locationCode='STK.US.MAJOR',
-    scanCode='TOP_PERC_GAIN'
-)
+sub = ScannerSubscription(instrument="STK", locationCode="STK.US.MAJOR", scanCode="TOP_PERC_GAIN")
 # Optional filters:
 sub.abovePrice = 5.0
 sub.belowPrice = 50.0
@@ -1701,15 +1729,15 @@ providers = ib.reqNewsProviders()
 # Historical headlines
 headlines = ib.reqHistoricalNews(
     conId=265598,  # AAPL
-    providerCodes='BZ+FLY',
-    startDateTime='',
-    endDateTime='',
-    totalResults=10
+    providerCodes="BZ+FLY",
+    startDateTime="",
+    endDateTime="",
+    totalResults=10,
 )
 # Returns list of HistoricalNews
 
 # Full article
-article = ib.reqNewsArticle('BZ', 'BZ$12345678')
+article = ib.reqNewsArticle("BZ", "BZ$12345678")
 # Returns NewsArticle(articleType, articleText)
 
 # Live news feed
@@ -1717,7 +1745,7 @@ ib.reqNewsBulletins(allMsgs=True)
 bulletins = ib.newsBulletins()
 
 # Subscribe to news ticks (via reqMktData)
-ticker = ib.reqMktData(contract, 'mdoff,292', False, False)
+ticker = ib.reqMktData(contract, "mdoff,292", False, False)
 # 'mdoff' = no standard market data, just news
 # Generic tick 292 = broad tape news
 ```
@@ -1731,10 +1759,10 @@ ticker = ib.reqMktData(contract, 'mdoff,292', False, False)
 ```python
 # ib_insync
 chains = ib.reqSecDefOptParams(
-    underlyingSymbol='AAPL',
-    futFopExchange='',
-    underlyingSecType='STK',
-    underlyingConId=265598  # get from qualifyContracts
+    underlyingSymbol="AAPL",
+    futFopExchange="",
+    underlyingSecType="STK",
+    underlyingConId=265598,  # get from qualifyContracts
 )
 # Returns list of OptionChain(exchange, underlyingConId, tradingClass,
 #   multiplier, expirations, strikes)
@@ -1742,7 +1770,7 @@ chains = ib.reqSecDefOptParams(
 for chain in chains:
     print(f"Exchange: {chain.exchange}")
     print(f"Expirations: {chain.expirations}")  # frozenset of 'YYYYMMDD'
-    print(f"Strikes: {chain.strikes}")            # frozenset of floats
+    print(f"Strikes: {chain.strikes}")  # frozenset of floats
     print(f"Multiplier: {chain.multiplier}")
 ```
 
@@ -1750,10 +1778,10 @@ for chain in chains:
 
 ```python
 # Greeks come automatically via reqMktData for options
-option = Option('AAPL', '20250321', 200, 'C', 'SMART')
+option = Option("AAPL", "20250321", 200, "C", "SMART")
 ib.qualifyContracts(option)
 
-ticker = ib.reqMktData(option, '', False, False)
+ticker = ib.reqMktData(option, "", False, False)
 ib.sleep(2)
 
 # Access Greeks from ticker
@@ -1790,10 +1818,10 @@ price = ib.calculateOptionPrice(option, volatility=0.25, underPrice=200.00)
 app.exerciseOptions(
     reqId=1,
     contract=option_contract,
-    exerciseAction=1,     # 1=exercise, 2=lapse
-    exerciseQuantity=1,   # number of contracts
-    account='DU123456',
-    override=0            # 0=no override, 1=override (exercise out of money)
+    exerciseAction=1,  # 1=exercise, 2=lapse
+    exerciseQuantity=1,  # number of contracts
+    account="DU123456",
+    override=0,  # 0=no override, 1=override (exercise out of money)
 )
 ```
 
@@ -1805,9 +1833,9 @@ app.exerciseOptions(
 
 ```python
 # FA Methods for order allocation
-order.faGroup = 'MyGroup'       # FA group name
-order.faMethod = 'EqualQuantity'  # allocation method
-order.faPercentage = ''
+order.faGroup = "MyGroup"  # FA group name
+order.faMethod = "EqualQuantity"  # allocation method
+order.faPercentage = ""
 
 # FA Allocation Methods:
 # 'EqualQuantity' — equal shares across accounts
@@ -1823,12 +1851,12 @@ accounts = ib.managedAccounts()  # ib_insync
 
 ```python
 # ibapi
-app.reqFundamentalData(1, contract, 'ReportSnapshot', [])
+app.reqFundamentalData(1, contract, "ReportSnapshot", [])
 # reportType: 'ReportSnapshot', 'ReportsFinSummary', 'ReportRatios',
 #             'ReportsFinStatements', 'RESC' (analyst estimates)
 
 # ib_insync
-data = ib.reqFundamentalData(contract, 'ReportSnapshot')
+data = ib.reqFundamentalData(contract, "ReportSnapshot")
 # Returns XML string
 ```
 
@@ -1836,11 +1864,13 @@ data = ib.reqFundamentalData(contract, 'ReportSnapshot')
 
 ```python
 # Search for symbols
-matches = ib.reqMatchingSymbols('AAPL')
+matches = ib.reqMatchingSymbols("AAPL")
 # Returns list of ContractDescription
 
 # ibapi
-app.reqMatchingSymbols(1, 'AAPL')
+app.reqMatchingSymbols(1, "AAPL")
+
+
 def symbolSamples(self, reqId, contractDescriptions):
     for desc in contractDescriptions:
         print(f"{desc.contract.symbol} ({desc.contract.secType})")
@@ -1854,7 +1884,7 @@ details = ib.reqContractDetails(contract)
 rule_ids = details[0].marketRuleIds  # comma-separated string
 
 # Then get the rule
-rules = ib.reqMarketRule(int(rule_ids.split(',')[0]))
+rules = ib.reqMarketRule(int(rule_ids.split(",")[0]))
 # Returns list of PriceIncrement(lowEdge, increment)
 ```
 
@@ -1862,7 +1892,7 @@ rules = ib.reqMarketRule(int(rule_ids.split(',')[0]))
 
 ```python
 # Get smart routing details
-components = ib.reqSmartComponents(1, 'a6')  # bboExchange from tickReqParams
+components = ib.reqSmartComponents(1, "a6")  # bboExchange from tickReqParams
 # Returns list of SmartComponent(bitNumber, exchange, exchangeLetter)
 ```
 
@@ -1997,6 +2027,7 @@ def onError(reqId, errorCode, errorString, contract):
     if contract:
         print(f"  Contract: {contract}")
 
+
 ib.errorEvent += onError
 ```
 
@@ -2030,10 +2061,11 @@ from ib_insync import *
 import asyncio
 import logging
 
-log = logging.getLogger('bot')
+log = logging.getLogger("bot")
+
 
 class ConnectionManager:
-    def __init__(self, host='127.0.0.1', port=4002, client_id=1):
+    def __init__(self, host="127.0.0.1", port=4002, client_id=1):
         self.host = host
         self.port = port
         self.client_id = client_id
@@ -2126,13 +2158,15 @@ class PortfolioTracker:
 ```python
 from enum import Enum
 
+
 class OrderState(Enum):
-    CREATED = 'created'
-    SUBMITTED = 'submitted'
-    PARTIAL = 'partial'
-    FILLED = 'filled'
-    CANCELLED = 'cancelled'
-    ERROR = 'error'
+    CREATED = "created"
+    SUBMITTED = "submitted"
+    PARTIAL = "partial"
+    FILLED = "filled"
+    CANCELLED = "cancelled"
+    ERROR = "error"
+
 
 class ManagedOrder:
     def __init__(self, ib: IB, contract, order):
@@ -2153,9 +2187,9 @@ class ManagedOrder:
 
     def _on_status(self, trade):
         status = trade.orderStatus.status
-        if status == 'Filled':
+        if status == "Filled":
             self.state = OrderState.FILLED
-        elif status in ('Cancelled', 'ApiCancelled'):
+        elif status in ("Cancelled", "ApiCancelled"):
             self.state = OrderState.CANCELLED
         elif trade.orderStatus.filled > 0:
             self.state = OrderState.PARTIAL
@@ -2180,8 +2214,9 @@ class ManagedOrder:
 
 ```python
 class RiskManager:
-    def __init__(self, ib: IB, account: str, max_position_pct=0.05,
-                 max_loss_pct=0.02, max_daily_loss=1000):
+    def __init__(
+        self, ib: IB, account: str, max_position_pct=0.05, max_loss_pct=0.02, max_daily_loss=1000
+    ):
         self.ib = ib
         self.account = account
         self.max_position_pct = max_position_pct
@@ -2190,7 +2225,7 @@ class RiskManager:
 
     def get_nav(self):
         for av in self.ib.accountValues():
-            if av.tag == 'NetLiquidation' and av.currency == 'USD':
+            if av.tag == "NetLiquidation" and av.currency == "USD":
                 return float(av.value)
         return 0
 
@@ -2213,10 +2248,13 @@ class RiskManager:
         # Check position size
         order_value = abs(quantity * price)
         if order_value / nav > self.max_position_pct:
-            return False, f"Position too large: {order_value/nav:.1%} > {self.max_position_pct:.1%}"
+            return (
+                False,
+                f"Position too large: {order_value / nav:.1%} > {self.max_position_pct:.1%}",
+            )
 
         # Use what-if to check margin
-        order = LimitOrder('BUY' if quantity > 0 else 'SELL', abs(quantity), price)
+        order = LimitOrder("BUY" if quantity > 0 else "SELL", abs(quantity), price)
         state = self.ib.whatIfOrder(contract, order)
         if state and float(state.initMarginChange or 0) > nav * 0.5:
             return False, "Margin requirement too high"
@@ -2229,6 +2267,7 @@ class RiskManager:
 ```python
 import requests
 
+
 class TelegramNotifier:
     def __init__(self, token, chat_id):
         self.token = token
@@ -2237,18 +2276,22 @@ class TelegramNotifier:
 
     def send(self, message):
         try:
-            requests.post(f"{self.base_url}/sendMessage",
-                         json={'chat_id': self.chat_id, 'text': message,
-                               'parse_mode': 'HTML'}, timeout=5)
+            requests.post(
+                f"{self.base_url}/sendMessage",
+                json={"chat_id": self.chat_id, "text": message, "parse_mode": "HTML"},
+                timeout=5,
+            )
         except Exception:
             pass  # non-critical
 
     def setup_trade_alerts(self, ib: IB):
         def on_fill(trade, fill):
-            msg = (f"<b>FILL</b>\n"
-                   f"{trade.contract.symbol} {fill.execution.side} "
-                   f"{fill.execution.shares}@{fill.execution.price}\n"
-                   f"Account: {fill.execution.acctNumber}")
+            msg = (
+                f"<b>FILL</b>\n"
+                f"{trade.contract.symbol} {fill.execution.side} "
+                f"{fill.execution.shares}@{fill.execution.price}\n"
+                f"Account: {fill.execution.acctNumber}"
+            )
             self.send(msg)
 
         def on_error(reqId, code, msg, contract):
@@ -2264,6 +2307,7 @@ class TelegramNotifier:
 ```python
 import time as _time
 from collections import deque
+
 
 class PacingAwareDownloader:
     """Downloads historical data respecting IB's rate limits."""
@@ -2286,21 +2330,25 @@ class PacingAwareDownloader:
 
         self._request_times.append(_time.time())
 
-    def download(self, contract, duration='1 Y', bar_size='1 day',
-                 what_to_show='TRADES'):
+    def download(self, contract, duration="1 Y", bar_size="1 day", what_to_show="TRADES"):
         self._wait_for_pacing()
         bars = self.ib.reqHistoricalData(
-            contract, endDateTime='', durationStr=duration,
-            barSizeSetting=bar_size, whatToShow=what_to_show,
-            useRTH=True)
+            contract,
+            endDateTime="",
+            durationStr=duration,
+            barSizeSetting=bar_size,
+            whatToShow=what_to_show,
+            useRTH=True,
+        )
         return util.df(bars) if bars else None
 
-    def download_chunks(self, contract, total_days=365, bar_size='1 min'):
+    def download_chunks(self, contract, total_days=365, bar_size="1 min"):
         """Download large amounts by chunking to avoid timeouts."""
         import datetime
+
         all_bars = []
         end = datetime.datetime.now()
-        chunk_days = 1 if '1 secs' in bar_size or '5 secs' in bar_size else 5
+        chunk_days = 1 if "1 secs" in bar_size or "5 secs" in bar_size else 5
 
         remaining = total_days
         while remaining > 0:
@@ -2308,10 +2356,12 @@ class PacingAwareDownloader:
             self._wait_for_pacing()
             bars = self.ib.reqHistoricalData(
                 contract,
-                endDateTime=end.strftime('%Y%m%d %H:%M:%S'),
-                durationStr=f'{days} D',
+                endDateTime=end.strftime("%Y%m%d %H:%M:%S"),
+                durationStr=f"{days} D",
                 barSizeSetting=bar_size,
-                whatToShow='TRADES', useRTH=False)
+                whatToShow="TRADES",
+                useRTH=False,
+            )
 
             if bars:
                 all_bars = list(bars) + all_bars

@@ -318,9 +318,9 @@ Different data types for different asset classes:
 ```python
 # Handled automatically by HybridFetcher
 whatToShow_map = {
-    'stock': 'TRADES',        # Stock trades
-    'crypto': 'AGGTRADES',    # Aggregated crypto trades (required by IB)
-    'forex': 'MIDPOINT',      # FX midpoint
+    "stock": "TRADES",  # Stock trades
+    "crypto": "AGGTRADES",  # Aggregated crypto trades (required by IB)
+    "forex": "MIDPOINT",  # FX midpoint
 }
 ```
 

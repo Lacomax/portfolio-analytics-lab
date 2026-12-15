@@ -254,29 +254,39 @@ Retries (`retry_failures.py`: `start=1970-01-02`, `period=10y`, plain retry) did
 
 ```python
 import sys
-sys.path.append(r"C:/Users/user/AppData/Local/Temp/claude/C--Users-user-OneDrive-Dokumente-13-Claude-ai-Personal-Tradebot/20ca5cfc-99be-4486-b6ab-7a3076fe9f95/scratchpad/recon/work/P1_ohlcv")
-import ohlcv_loader as ol            # pure pandas, no network
+
+sys.path.append(
+    r"C:/Users/user/AppData/Local/Temp/claude/C--Users-user-OneDrive-Dokumente-13-Claude-ai-Personal-Tradebot/20ca5cfc-99be-4486-b6ab-7a3076fe9f95/scratchpad/recon/work/P1_ohlcv"
+)
+import ohlcv_loader as ol  # pure pandas, no network
 from live_clean import clean_bad_ticks  # exact replica of the live cleaning
 
-df4 = ol.load_bars("SAP.DE")               # live timeframe -> native Yahoo 4h, UTC, bar-start index
-h1  = ol.load_bars("MES-FUT", "1h")        # shares ES=F data with ES-FUT
-spy = ol.load_bars("SPY")                  # benchmarks: symbol == Yahoo ticker, 1d (+close_raw)
-snap = ol.load_live_snapshot("SAP.DE", "4h")   # what the bot cached at its final fetch (last bar partial)
+df4 = ol.load_bars("SAP.DE")  # live timeframe -> native Yahoo 4h, UTC, bar-start index
+h1 = ol.load_bars("MES-FUT", "1h")  # shares ES=F data with ES-FUT
+spy = ol.load_bars("SPY")  # benchmarks: symbol == Yahoo ticker, 1d (+close_raw)
+snap = ol.load_live_snapshot(
+    "SAP.DE", "4h"
+)  # what the bot cached at its final fetch (last bar partial)
 
 # Approximate the live frame at decision time t (no look-ahead):
 t = "2026-05-04 10:15"
-win = ol.visible_bars(df4, t, "4h", n=179)   # completed bars only; live also had the partial bar containing t
-live_like = clean_bad_ticks(win)             # cleaning thresholds are per-window, as in live
+win = ol.visible_bars(
+    df4, t, "4h", n=179
+)  # completed bars only; live also had the partial bar containing t
+live_like = clean_bad_ticks(win)  # cleaning thresholds are per-window, as in live
 ```
 
 Equivalent without the helper module:
 
 ```python
 import pandas as pd
+
 OHLCV = r"C:/Users/user/AppData/Local/Temp/claude/C--Users-user-OneDrive-Dokumente-13-Claude-ai-Personal-Tradebot/20ca5cfc-99be-4486-b6ab-7a3076fe9f95/scratchpad/recon/data/ohlcv"
 ix = pd.read_parquet(f"{OHLCV}/index.parquet")
 row = ix[(ix.symbol == "SAP.DE") & (ix.interval == "4h") & ix.exists].iloc[0]
-df = pd.read_parquet(row.path)   # columns open, high, low, close, volume; tz-aware UTC 'ts' = bar start
+df = pd.read_parquet(
+    row.path
+)  # columns open, high, low, close, volume; tz-aware UTC 'ts' = bar start
 ```
 
 ## 9. Reproduce

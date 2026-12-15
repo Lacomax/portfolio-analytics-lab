@@ -37,6 +37,7 @@ import sys
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
@@ -716,8 +717,8 @@ class IBKRConnector:
                 locationCode=location,
                 scanCode=scan_code,
             )
-            sub.abovePrice = above_price
-            sub.belowPrice = below_price
+            sub.abovePrice = Decimal(str(above_price))
+            sub.belowPrice = Decimal(str(below_price))
             sub.aboveVolume = above_volume
             sub.numberOfRows = max_results
             results = self.ib.reqScannerData(sub)

@@ -32,7 +32,7 @@ if close > sma20:
     trend_score += 10
 
 # KAMA slope (+20 points)
-kama_slope = (kama[i] - kama[i-5]) / kama[i-5]
+kama_slope = (kama[i] - kama[i - 5]) / kama[i - 5]
 if kama_slope > 0.01:  # 1% upward slope
     trend_score += 20
 elif kama_slope < -0.01:
@@ -100,7 +100,7 @@ elif current_volume < volume_avg * 0.5:  # Low volume (concern)
     volume_score -= 15
 
 # OBV trend (+15 points)
-obv_slope = (obv[i] - obv[i-5]) / abs(obv[i-5])
+obv_slope = (obv[i] - obv[i - 5]) / abs(obv[i - 5])
 if obv_slope > 0.05:  # OBV rising
     volume_score += 15
 elif obv_slope < -0.05:  # OBV falling
@@ -186,23 +186,23 @@ elif atr_percentile > 70:  # High volatility
 ### Weight Selection (ADX-based)
 
 ```python
-adx = current_bar['adx']
+adx = current_bar["adx"]
 
 if adx > 30:  # Trending market
     weights = {
-        'trend': 0.35,
-        'momentum': 0.30,
-        'volume': 0.15,
-        'reversion': 0.05,  # Low weight in trends
-        'volatility': 0.15
+        "trend": 0.35,
+        "momentum": 0.30,
+        "volume": 0.15,
+        "reversion": 0.05,  # Low weight in trends
+        "volatility": 0.15,
     }
 else:  # Ranging market (ADX <= 30)
     weights = {
-        'trend': 0.10,      # Low weight in ranges
-        'momentum': 0.20,
-        'volume': 0.15,
-        'reversion': 0.20,  # High weight in ranges
-        'volatility': 0.35  # Very high (volatility matters in choppy markets)
+        "trend": 0.10,  # Low weight in ranges
+        "momentum": 0.20,
+        "volume": 0.15,
+        "reversion": 0.20,  # High weight in ranges
+        "volatility": 0.35,  # Very high (volatility matters in choppy markets)
     }
 ```
 
@@ -210,11 +210,11 @@ else:  # Ranging market (ADX <= 30)
 
 ```python
 composite_score = (
-    trend_score * weights['trend'] +
-    momentum_score * weights['momentum'] +
-    volume_score * weights['volume'] +
-    reversion_score * weights['reversion'] +
-    volatility_score * weights['volatility']
+    trend_score * weights["trend"]
+    + momentum_score * weights["momentum"]
+    + volume_score * weights["volume"]
+    + reversion_score * weights["reversion"]
+    + volatility_score * weights["volatility"]
 )
 
 # Range: -100 to +100
@@ -230,7 +230,7 @@ Penalizes counter-trend trades:
 
 ```python
 # Calculate major trend (50-period EMA slope)
-ema50_slope = (ema50[i] - ema50[i-20]) / ema50[i-20]
+ema50_slope = (ema50[i] - ema50[i - 20]) / ema50[i - 20]
 major_trend_up = ema50_slope > 0.001  # 0.1% upslope
 major_trend_strength = abs(ema50_slope)
 
@@ -430,9 +430,9 @@ Intended behavior when restored:
 # Check higher timeframe trend
 mtf_trend = detect_trend(df_15m)  # For 5m base, check 15m
 
-if mtf_trend == 'BULLISH' and signal.direction == 'long':
+if mtf_trend == "BULLISH" and signal.direction == "long":
     signal.score *= 1.3  # +30% boost
-elif mtf_trend == 'BEARISH' and signal.direction == 'long':
+elif mtf_trend == "BEARISH" and signal.direction == "long":
     signal.score *= 0.7  # -30% penalty
 # Neutral trend: no adjustment (1.0x)
 ```

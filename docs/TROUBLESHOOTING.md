@@ -1150,11 +1150,11 @@ commissions:
 from src.fees import calculate_commission
 
 # Crypto trade $2,000
-fee_crypto = calculate_commission(2000, 'crypto', shares=1)
+fee_crypto = calculate_commission(2000, "crypto", shares=1)
 print(f"Crypto fee: ${fee_crypto:.2f}")  # Should be ~$2.80
 
 # Stock trade 100 shares @ $20 = $2,000
-fee_stock = calculate_commission(2000, 'stock', shares=100)
+fee_stock = calculate_commission(2000, "stock", shares=100)
 print(f"Stock fee: ${fee_stock:.2f}")  # Should be ~$1.80
 ```
 
@@ -1404,6 +1404,7 @@ grep "Config loaded" logs/paper_trader_v3.log | tail -1
 ```python
 # Check if hot-reload is enabled
 from src.utils.automation import ConfigWatcher
+
 watcher = ConfigWatcher()
 print(f"Hot-reload enabled: {watcher.is_watching()}")
 ```
@@ -1474,6 +1475,7 @@ now = datetime.now()
 
 # CORRECT
 from datetime import UTC
+
 now = datetime.now(tz=UTC)
 
 # If comparing with tz-naive state file datetimes:
@@ -1492,9 +1494,11 @@ ruff check --fix src/
 def calculate(value):
     return value * 2
 
+
 # CORRECT
 def calculate(value: float) -> float:
     return value * 2
+
 
 # For Optional fields, check before use:
 if entry.commission is not None:
@@ -1620,7 +1624,7 @@ grep '"portfolio":"reddit"' data/v3_decisions.jsonl | tail -10
 # Was backtest using realistic fees?
 # backtests/backtest_production_v2.py
 COMMISSION_PCT = 0.0014  # Should match config.yaml
-SLIPPAGE_PCT = 0.0002    # Should match config.yaml
+SLIPPAGE_PCT = 0.0002  # Should match config.yaml
 ```
 
 **Compare Decision Logs**:
@@ -1671,16 +1675,16 @@ for key, val in cb.items():
 import json
 from pathlib import Path
 
-state_file = Path('data/paper_trading_v3.json')
+state_file = Path("data/paper_trading_v3.json")
 state = json.loads(state_file.read_text())
 
 # Reset all breakers
-state['circuit_breakers'] = {
-    'daily_loss': False,
-    'weekly_loss': False,
-    'max_drawdown': False,
-    'vix_halt': False,
-    'portfolio_heat': False
+state["circuit_breakers"] = {
+    "daily_loss": False,
+    "weekly_loss": False,
+    "max_drawdown": False,
+    "vix_halt": False,
+    "portfolio_heat": False,
 }
 
 state_file.write_text(json.dumps(state, indent=2))

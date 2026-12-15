@@ -479,7 +479,7 @@ class PaperTraderV4:
       - ExitPipeline: exit orchestration (position updates, exits)
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0917
         self,
         initial_capital: float = 10000.0,
         config: TradingConfig | None = None,

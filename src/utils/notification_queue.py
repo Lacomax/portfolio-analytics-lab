@@ -192,7 +192,7 @@ def get_pending_notifications() -> list[dict[str, Any]]:
         return []
 
 
-def add_entry_notification(
+def add_entry_notification(  # noqa: PLR0917
     portfolio: str,
     symbol: str,
     price: float,

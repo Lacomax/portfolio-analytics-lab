@@ -108,7 +108,7 @@ class TestExecutorConfig:
         assert config.get_executor("CONSERVATIVE") == "paper"
         assert config.get_executor("HYBRID") == "paper"
         assert config.get_executor("SMART") == "paper"
-        assert config.get_executor("CARVER") == "both"  # Active IB portfolio
+        assert config.get_executor("CARVER") == "paper"  # IB executor switched off 2026-10-23
         assert config.get_executor("MAX") == "paper"
 
     def test_ib_executor_defaults(self):

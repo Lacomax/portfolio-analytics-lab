@@ -34,7 +34,7 @@ Monitors **strategy degradation** by comparing recent performance (30 days) vs h
 **Formula**:
 ```python
 # Daily returns
-returns = [trade['pnl_pct'] for trade in trades]
+returns = [trade["pnl_pct"] for trade in trades]
 mean_return = np.mean(returns)
 std_return = np.std(returns)
 
@@ -88,15 +88,15 @@ if sharpe_ratio < sharpe_threshold:  # < 70%
 AlphaDecayMetrics(
     sharpe_30d=1.45,
     sharpe_6m=2.10,
-    sharpe_ratio=0.69,      # 69% < 70% threshold
+    sharpe_ratio=0.69,  # 69% < 70% threshold
     win_rate_30d=0.55,
     win_rate_6m=0.62,
     wr_delta=-7.0,
     profit_factor_30d=1.3,
     profit_factor_6m=1.8,
     is_degrading=True,
-    alert_level='WARNING',
-    message='Investigate recent performance, consider parameter adjustment'
+    alert_level="WARNING",
+    message="Investigate recent performance, consider parameter adjustment",
 )
 ```
 
@@ -143,6 +143,7 @@ CVaR (Expected Shortfall) answers: "If we exceed VaR, what is the average loss?"
 
 ```python
 from src.risk.var_calculator import calculate_cvar
+
 cvar_95 = calculate_cvar(returns, confidence=0.95)
 ```
 
@@ -223,8 +224,8 @@ async def cmd_metrics(update, context, bot):
     from src.risk.var_calculator import calculate_historical_var, calculate_cvar
 
     state = bot.load_state()
-    for portfolio_name in ['conservative', 'hybrid', 'smart', 'carver', 'max']:
-        trades = state[portfolio_name]['closed_trades']
+    for portfolio_name in ["conservative", "hybrid", "smart", "carver", "max"]:
+        trades = state[portfolio_name]["closed_trades"]
         alpha_metrics = detect_alpha_decay(trades)
         # ... format and send
 ```

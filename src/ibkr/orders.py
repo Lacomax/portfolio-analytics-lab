@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import sys
 import time as _time
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 # Re-export order types (extracted to src/ibkr/order_types.py)
@@ -285,9 +286,9 @@ class OrderManager:
             # Build parent LMT order (dormant until condition met)
             parent = Order()
             parent.action = order_request.action
-            parent.totalQuantity = order_request.quantity
+            parent.totalQuantity = Decimal(str(order_request.quantity))
             parent.orderType = "LMT"
-            parent.lmtPrice = order_request.limit_price or trigger_price
+            parent.lmtPrice = Decimal(str(order_request.limit_price or trigger_price))
             parent.tif = order_request.time_in_force.value
             parent.outsideRth = order_request.outside_rth
             parent.transmit = False  # Don't transmit until brackets attached
@@ -367,9 +368,9 @@ class OrderManager:
                 # Native IB trailing stop — IB tracks highest price server-side
                 sl_order = Order()
                 sl_order.action = opposite_action
-                sl_order.totalQuantity = order_request.quantity
+                sl_order.totalQuantity = Decimal(str(order_request.quantity))
                 sl_order.orderType = "TRAIL"
-                sl_order.auxPrice = order_request.trailing_amount
+                sl_order.auxPrice = Decimal(str(order_request.trailing_amount))
                 sl_order.parentId = parent_order_id
                 sl_order.tif = bracket_tif
                 sl_order.transmit = False

@@ -20,8 +20,8 @@ _cfg = get_config()
 max_positions = _cfg.positions.max_total
 
 # Access raw YAML for custom sections
-_section_cfg = _cfg._raw.get('section_name', {})
-value = _section_cfg.get('param_name', default_value)
+_section_cfg = _cfg._raw.get("section_name", {})
+value = _section_cfg.get("param_name", default_value)
 ```
 
 ---
@@ -679,11 +679,11 @@ config = TradingConfig.from_config_yaml()
 
 # Get thresholds for any portfolio
 thresholds = config.get_entry_thresholds("conservative")
-print(thresholds.min_score)    # 45
+print(thresholds.min_score)  # 45
 print(thresholds.min_quality)  # "GOOD"
 
 # US stocks stricter filters
-print(config.us_stocks.min_score)              # 50
+print(config.us_stocks.min_score)  # 50
 print(config.us_stocks.require_sector_regime)  # True
 ```
 
@@ -789,6 +789,7 @@ portfolio_exit_overrides:
 @dataclass(frozen=True)
 class PortfolioExitOverrides:
     """Per-portfolio exit parameter overrides. None = use global default."""
+
     trailing_stock: float | None = None
     trailing_crypto: float | None = None
     breakeven_pct: float | None = None
@@ -797,8 +798,8 @@ class PortfolioExitOverrides:
     stop_atr_minimum: float | None = None
     er_stock: float | None = None
     er_crypto: float | None = None
-    max_entries_per_day: int | None = None   # Daily entry cap (v3.78.0)
-    market_overrides: dict | None = None     # Per-market overrides (v3.78.0)
+    max_entries_per_day: int | None = None  # Daily entry cap (v3.78.0)
+    market_overrides: dict | None = None  # Per-market overrides (v3.78.0)
 ```
 
 **Accessing in Python**:
@@ -883,17 +884,17 @@ Instead of scattering contract parameters across config/commission/sizing/routin
 # src/core/futures_registry.py
 @dataclass(frozen=True)
 class FuturesContractSpec:
-    symbol: str               # Internal: "MES-FUT"
-    yahoo_ticker: str         # Yahoo: "ES=F"
-    ib_symbol: str            # IB API: "MES"
-    ib_exchange: str          # "CME", "COMEX", "NYMEX", "CFE", "EUREX", "CBOT"
-    currency: str             # "USD" or "EUR"
-    multiplier: float         # Contract multiplier
+    symbol: str  # Internal: "MES-FUT"
+    yahoo_ticker: str  # Yahoo: "ES=F"
+    ib_symbol: str  # IB API: "MES"
+    ib_exchange: str  # "CME", "COMEX", "NYMEX", "CFE", "EUREX", "CBOT"
+    currency: str  # "USD" or "EUR"
+    multiplier: float  # Contract multiplier
     margin_per_contract: float  # Approximate initial margin USD
     commission_per_side: float  # Flat commission per contract per side
-    cycle: str                # "monthly" or "quarterly"
-    expiry_rule: str          # "third_friday", "third_wednesday", etc.
-    roll_days: int = 5        # Days before expiry to trigger auto-roll (15 for physical delivery futures)
+    cycle: str  # "monthly" or "quarterly"
+    expiry_rule: str  # "third_friday", "third_wednesday", etc.
+    roll_days: int = 5  # Days before expiry to trigger auto-roll (15 for physical delivery futures)
     asset_subclass: str = ""  # "equity_index", "commodity", "volatility", etc.
 ```
 
@@ -951,7 +952,7 @@ from src.core.futures_registry import get_contract_spec, get_all_futures_symbols
 
 spec = get_contract_spec("MES-FUT")
 print(spec.margin_per_contract)  # 1800.0
-print(spec.ib_exchange)          # "CME"
+print(spec.ib_exchange)  # "CME"
 
 all_symbols = get_all_futures_symbols()
 # {'MET-FUT', 'MES-FUT', 'MNQ-FUT', 'M2K-FUT', 'MGC-FUT', ...}
@@ -991,12 +992,12 @@ forex:
 # src/core/futures_registry.py
 @dataclass(frozen=True)
 class ForexPairSpec:
-    symbol: str          # "EURUSD-FX"
-    yahoo_ticker: str    # "EURUSD=X"
-    ib_base: str         # "EUR"
-    ib_quote: str        # "USD"
-    pip_size: float      # 0.0001 (or 0.01 for JPY pairs)
-    min_lot: int         # 1000
+    symbol: str  # "EURUSD-FX"
+    yahoo_ticker: str  # "EURUSD=X"
+    ib_base: str  # "EUR"
+    ib_quote: str  # "USD"
+    pip_size: float  # 0.0001 (or 0.01 for JPY pairs)
+    min_lot: int  # 1000
     commission_bps: float  # 0.20
     commission_min: float  # $2.00
     multiplier: float = 1.0  # Forex always 1:1
@@ -1008,8 +1009,8 @@ class ForexPairSpec:
 from src.core.futures_registry import get_forex_spec, get_all_forex_symbols
 
 spec = get_forex_spec("EURUSD-FX")
-print(spec.pip_size)        # 0.0001
-print(spec.ib_base)         # "EUR"
+print(spec.pip_size)  # 0.0001
+print(spec.ib_base)  # "EUR"
 
 all_fx = get_all_forex_symbols()
 # {'EURUSD-FX', 'GBPUSD-FX', 'USDJPY-FX', 'AUDUSD-FX'}
@@ -1065,16 +1066,16 @@ The `max_notional_pct: 100.0` caps notional exposure at 100% of equity regardles
 # src/core/futures_registry.py
 @dataclass(frozen=True)
 class CfdIndexSpec:
-    symbol: str          # "IBUS500-CFD"
-    yahoo_ticker: str    # "^GSPC" (index ticker for data)
-    ib_symbol: str       # "IBUS500"
-    ib_exchange: str     # "SMART"
-    currency: str        # "USD", "EUR", "GBP", "AUD", "JPY", "HKD"
-    multiplier: float    # Always 1.0 for CFD indices
-    margin_pct: float    # Margin as % of notional (e.g. 5.0 = 5%)
-    spread_bps: float    # Typical spread in basis points
-    region: str          # "us", "eu", "asia"
-    market: str          # Market hours key: "US", "EU", "UK", "JP", "HK", "AU"
+    symbol: str  # "IBUS500-CFD"
+    yahoo_ticker: str  # "^GSPC" (index ticker for data)
+    ib_symbol: str  # "IBUS500"
+    ib_exchange: str  # "SMART"
+    currency: str  # "USD", "EUR", "GBP", "AUD", "JPY", "HKD"
+    multiplier: float  # Always 1.0 for CFD indices
+    margin_pct: float  # Margin as % of notional (e.g. 5.0 = 5%)
+    spread_bps: float  # Typical spread in basis points
+    region: str  # "us", "eu", "asia"
+    market: str  # Market hours key: "US", "EU", "UK", "JP", "HK", "AU"
 ```
 
 ### Commission Model
@@ -1093,8 +1094,8 @@ For example, 1 contract of IBUS500-CFD at $5,200 with 0.5 bps spread = $5,200 * 
 from src.core.futures_registry import get_cfd_spec, get_all_cfd_symbols
 
 spec = get_cfd_spec("IBUS500-CFD")
-print(spec.margin_pct)     # 5.0
-print(spec.currency)       # "USD"
+print(spec.margin_pct)  # 5.0
+print(spec.currency)  # "USD"
 
 all_cfds = get_all_cfd_symbols()
 # {'IBUS500-CFD', 'IBUS30-CFD', 'IBUST100-CFD', 'IBDE40-CFD', ...}
@@ -1285,7 +1286,7 @@ CARVER detects 7 market states and adjusts position size accordingly:
 class CarverConfig:
     atr_risk_pct: float = 1.0
     atr_multiplier: float = 1.5
-    max_position_pct: float = 15.0   # Stored as 15.0, divide by 100 when using
+    max_position_pct: float = 15.0  # Stored as 15.0, divide by 100 when using
     kelly_min_trades: int = 20
     kelly_default_fraction: float = 0.02
     kelly_max_fraction: float = 0.10
@@ -1408,11 +1409,12 @@ class MaxEntryConfig:
     rr_low_vol: float = 1.2
     min_rr_ratio: float = 1.2
 
+
 @dataclass(frozen=True)
 class MaxConfig:
     enabled: bool = True
-    entry_crypto: MaxEntryConfig | None = None   # Defaults in __post_init__
-    entry_stock: MaxEntryConfig | None = None     # Defaults in __post_init__
+    entry_crypto: MaxEntryConfig | None = None  # Defaults in __post_init__
+    entry_stock: MaxEntryConfig | None = None  # Defaults in __post_init__
     trailing_crypto: float = 2.0
     trailing_stock: float = 2.5
     trailing_leveraged: float = 3.0
@@ -1513,9 +1515,10 @@ MAX_RETRIES = 3
 
 # Good (config-driven)
 from src.config import get_config
+
 _cfg = get_config()
-_section = _cfg._raw.get('my_module', {})
-MAX_RETRIES = _section.get('max_retries', 3)
+_section = _cfg._raw.get("my_module", {})
+MAX_RETRIES = _section.get("max_retries", 3)
 ```
 
 ```yaml

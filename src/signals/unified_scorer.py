@@ -320,7 +320,7 @@ class UnifiedSignalScorer:
     - Calculates risk/reward
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0917
         self,
         ema_fast: int = DEFAULT_EMA_FAST,
         ema_slow: int = DEFAULT_EMA_SLOW,

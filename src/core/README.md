@@ -87,11 +87,20 @@ from src.core import evaluate_exit, Position, TradingConfig
 from datetime import datetime
 
 config = TradingConfig.from_config_yaml()
-position = Position(symbol="AAPL", direction="long", entry_price=150, shares=10,
-                    stop_loss=145, target=165, atr=2.5, entry_time=datetime.now())
+position = Position(
+    symbol="AAPL",
+    direction="long",
+    entry_price=150,
+    shares=10,
+    stop_loss=145,
+    target=165,
+    atr=2.5,
+    entry_time=datetime.now(),
+)
 
-exit_decision = evaluate_exit(position, current_price=162.0, config=config,
-                              now=datetime.now(), portfolio_name="smart")
+exit_decision = evaluate_exit(
+    position, current_price=162.0, config=config, now=datetime.now(), portfolio_name="smart"
+)
 if exit_decision.should_exit:
     print(f"Exit at {exit_decision.exit_price}: {exit_decision.exit_reason}")
 ```
@@ -127,9 +136,8 @@ config = TradingConfig.from_config_yaml()
 
 # Backtest: override specific parameters
 from src.core.trading_config import ExitConfig
-config = TradingConfig.from_overrides(
-    exit=ExitConfig(atr_trail_stock=1.5, atr_trail_crypto=2.0)
-)
+
+config = TradingConfig.from_overrides(exit=ExitConfig(atr_trail_stock=1.5, atr_trail_crypto=2.0))
 ```
 
 ## Why This Matters

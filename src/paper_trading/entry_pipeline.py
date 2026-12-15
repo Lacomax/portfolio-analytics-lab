@@ -139,7 +139,7 @@ class EntryPipeline:
         logger_instance: Logger to use.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0917
         self,
         config: TradingConfig,
         scanner: Any,

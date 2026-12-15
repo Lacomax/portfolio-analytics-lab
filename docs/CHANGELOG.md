@@ -2554,6 +2554,7 @@ class SignalAwareConfig:
     ...
     portfolios: frozenset[str] = ...  # shared
 
+
 # After (separate, compound wrapper)
 @dataclass(frozen=True)
 class SignalAwareConfig:
@@ -8271,16 +8272,16 @@ Major refactor of `paper_trader_ib_live.py` to be a **clone of V3 CARVER** with 
 from ib_async import IB, Stock, Order
 
 ib = IB()
-ib.connect('127.0.0.1', 4002, clientId=99)  # Use different clientId than daemon (12)
+ib.connect("127.0.0.1", 4002, clientId=99)  # Use different clientId than daemon (12)
 
 # Fixed stop order
-order = Order(action='SELL', totalQuantity=6, orderType='STP', auxPrice=340.0, tif='GTC')
+order = Order(action="SELL", totalQuantity=6, orderType="STP", auxPrice=340.0, tif="GTC")
 
 # Trailing stop order
-order = Order(action='SELL', totalQuantity=6, orderType='TRAIL', auxPrice=1.50, tif='GTC')
+order = Order(action="SELL", totalQuantity=6, orderType="TRAIL", auxPrice=1.50, tif="GTC")
 
-contract = Stock('GOOGL', 'SMART', 'USD')
-contract.primaryExchange = 'NASDAQ'
+contract = Stock("GOOGL", "SMART", "USD")
+contract.primaryExchange = "NASDAQ"
 ib.qualifyContracts(contract)
 trade = ib.placeOrder(contract, order)
 ```
@@ -10083,8 +10084,15 @@ def scan_for_signals(self, symbols):
 
         # NEW: Update heartbeat every 60s DURING scan
         if time.time() - scan_heartbeat_time >= scan_heartbeat_interval:
-            write_heartbeat("scanning", self.aggressive, self.conservative,
-                          self.hybrid, self.smart, self.carver, self.reddit)
+            write_heartbeat(
+                "scanning",
+                self.aggressive,
+                self.conservative,
+                self.hybrid,
+                self.smart,
+                self.carver,
+                self.reddit,
+            )
             scan_heartbeat_time = time.time()
 ```
 
@@ -10151,7 +10159,7 @@ python daemon_watchdog.py --status
 **Root Causes**:
 ```python
 # BEFORE (incorrect)
-losses = [t for t in trades if t.get('pnl', 0) <= 0]  # Includes breakevens!
+losses = [t for t in trades if t.get("pnl", 0) <= 0]  # Includes breakevens!
 gross_losses = abs(sum(...))  # Made losses positive!
 win_rate = wins / total_trades  # Includes breakevens
 ```
@@ -10159,10 +10167,10 @@ win_rate = wins / total_trades  # Includes breakevens
 **Fixes**:
 ```python
 # AFTER (correct)
-breakevens = [t for t in trades if -1 <= t.get('pnl', 0) <= 1]  # Separate
-wins = [t for t in trades if t.get('pnl', 0) > 1]
-losses = [t for t in trades if t.get('pnl', 0) < -1]
-gross_losses = sum(t.get('pnl', 0) for t in losses)  # Keep negative
+breakevens = [t for t in trades if -1 <= t.get("pnl", 0) <= 1]  # Separate
+wins = [t for t in trades if t.get("pnl", 0) > 1]
+losses = [t for t in trades if t.get("pnl", 0) < -1]
+gross_losses = sum(t.get("pnl", 0) for t in losses)  # Keep negative
 win_rate = wins / (wins + losses)  # Only decisive trades
 ```
 
@@ -10379,12 +10387,12 @@ AGG: 70% WR, +$500 total
 **Fix**: Proper separation and calculation:
 ```python
 # Separate categories (no overlap)
-breakevens = [t for t in trades if -1 <= t.get('pnl', 0) <= 1]  # Scratch trades
-wins = [t for t in trades if t.get('pnl', 0) > 1]               # Real gains
-losses = [t for t in trades if t.get('pnl', 0) < -1]            # Real losses
+breakevens = [t for t in trades if -1 <= t.get("pnl", 0) <= 1]  # Scratch trades
+wins = [t for t in trades if t.get("pnl", 0) > 1]  # Real gains
+losses = [t for t in trades if t.get("pnl", 0) < -1]  # Real losses
 
 # Keep losses negative
-gross_losses = sum(t.get('pnl', 0) for t in losses)  # Negative value
+gross_losses = sum(t.get("pnl", 0) for t in losses)  # Negative value
 
 # Win rate excludes breakevens
 win_rate = wins / (wins + losses) * 100  # Only decisive trades

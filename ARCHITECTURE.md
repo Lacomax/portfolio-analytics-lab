@@ -247,6 +247,7 @@ from src.signals.unified_scorer import UnifiedSignalScorer
 
 # WRONG - Never use sys.path manipulation
 import sys
+
 sys.path.insert(0, ...)  # PROHIBITED
 ```
 
@@ -358,7 +359,7 @@ PaperTraderV4(
     regime_detector=...,
     sector_regime=...,
     calendar=...,
-    circuit_breaker=...
+    circuit_breaker=...,
 )
 ```
 

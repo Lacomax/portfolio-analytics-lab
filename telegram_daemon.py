@@ -1072,7 +1072,7 @@ class TradingTelegramBot:
         This catches any exception not handled by individual handlers,
         logs it properly, and prevents silent failures.
         """
-        logger.exception(f"Unhandled exception in handler: {context.error}")
+        logger.error(f"Unhandled exception in handler: {context.error}", exc_info=context.error)
 
         # Try to notify user if possible
         try:

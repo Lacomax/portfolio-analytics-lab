@@ -248,11 +248,16 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **v3.46.0 bug**: IB Live had NO `is_futures()` or `is_forex()` branch in position sizing. All instruments used the stock/crypto sizer. CME futures got 0 contracts (notional too large for equity cap). Forex got fractional shares rejected by IB (Error 10243).
 - **Prevention**: Any new instrument type added to the system needs a corresponding branch in `_calculate_position_size()` in ib_live_v4.py. The dispatch chain should be:
   ```python
-  if is_cfd(symbol):        calculate_cfd_size(...)
-  elif is_futures(symbol):  calculate_futures_size(...)
-  elif is_forex(symbol):    calculate_forex_size(...)
-  elif is_crypto(symbol):   calculate_crypto_size(...)  # or stock sizer with crypto params
-  else:                     calculate_stock_size(...)
+  if is_cfd(symbol):
+      calculate_cfd_size(...)
+  elif is_futures(symbol):
+      calculate_futures_size(...)
+  elif is_forex(symbol):
+      calculate_forex_size(...)
+  elif is_crypto(symbol):
+      calculate_crypto_size(...)  # or stock sizer with crypto params
+  else:
+      calculate_stock_size(...)
   ```
 - **General rule**: Search `_calculate_position_size` in ib_live_v4.py after adding any new instrument type. The paper trader's `entry_pipeline.py` already has full dispatch — use it as reference.
 
@@ -265,6 +270,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   def _get_current_price(self, symbol: str) -> float:
       raw = self._fetch_price(symbol)  # local currency
       return get_price_in_usd(raw, symbol)  # USD
+
 
   # WRONG
   def _get_current_price(self, symbol: str) -> float:
@@ -398,10 +404,10 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   - **Grep check**: Search for `is_cfd_index` in entry/exit pipelines — it should NOT appear in any exemption condition.
   ```python
   # CORRECT — CFDs go through normal market hours checks
-  _eod_exempt = (is_crypto(symbol) or is_futures(symbol) or is_forex(symbol))
+  _eod_exempt = is_crypto(symbol) or is_futures(symbol) or is_forex(symbol)
 
   # WRONG — CFDs blanket-exempted
-  _eod_exempt = (is_crypto(symbol) or is_futures(symbol) or is_forex(symbol) or is_cfd_index(symbol))
+  _eod_exempt = is_crypto(symbol) or is_futures(symbol) or is_forex(symbol) or is_cfd_index(symbol)
   ```
 
 ## 49. CLOSING Exit Fallback Must NOT Double-Convert Currency (v3.55.2)
@@ -508,6 +514,8 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Prevention**: Always use lazy initialization:
   ```python
   _CFG: TradingConfig | None = None
+
+
   def _get_cfg() -> TradingConfig:
       global _CFG
       if _CFG is None:
@@ -760,7 +768,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
   # WRONG — single outer try/except leaves auxiliary ops unguarded
   try:
-      cleanup_old_data()   # unprotected
+      cleanup_old_data()  # unprotected
       run_main_cycle()
   except Exception:
       logger.error("Cycle error", exc_info=True)
@@ -817,6 +825,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Debugging**: If a symbol is unexpectedly blocked:
   ```python
   import json
+
   state = json.loads(open("data/paper_trading_v4.json").read())
   for pf_name, pf in state.get("portfolios", {}).items():
       bl = pf.get("auto_blacklist", {})
@@ -870,9 +879,9 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
       Path(state_path).write_text(json.dumps(state))
 
   # WRONG — separate lock acquisitions (or no lock)
-  state = safe_read_json(state_path)   # acquires+releases lock
+  state = safe_read_json(state_path)  # acquires+releases lock
   state["equity"] = new_equity
-  safe_write_json(state_path, state)   # acquires+releases lock (TOCTOU gap!)
+  safe_write_json(state_path, state)  # acquires+releases lock (TOCTOU gap!)
   ```
 - **OneDrive amplifier**: OneDrive sync can introduce 100-500ms delays on file operations, widening the race window significantly on synced directories.
 - **Rule**: Any code that reads a file to make a decision and then writes back must hold the lock for the entire duration. This is especially critical for daemon startup (PID files) and state management.
@@ -985,9 +994,9 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
   # WRONG — nested lock on same path
   with FileLock(state_path + ".lock"):
-      state = safe_read_json(state_path)   # acquires same lock again!
+      state = safe_read_json(state_path)  # acquires same lock again!
       state["equity"] = new_equity
-      safe_write_json(state_path, state)   # acquires same lock again!
+      safe_write_json(state_path, state)  # acquires same lock again!
   ```
 - **Rule**: Before wrapping any function call in a `FileLock`, check if that function already acquires the same lock internally. If so, use raw file operations inside the outer lock. `safe_read_json()` and `safe_write_json()` both acquire their own locks.
 
@@ -1195,7 +1204,11 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   # CORRECT — translate first, then handle 4h via 1h resample
   yahoo_ticker = to_yahoo_ticker(symbol)
   data = fetcher.get_ohlcv(yahoo_ticker, interval="1h")
-  data_4h = data.resample("4h").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
+  data_4h = (
+      data.resample("4h")
+      .agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+      .dropna()
+  )
   ```
 - **Rule**: Any code path that calls Yahoo Finance (directly or via `LiveMarketFetcher`) must use `to_yahoo_ticker()` for symbol translation. Only `HybridFetcher` handles this internally. All other callers must translate explicitly. Also, always check Yahoo's supported intervals — `4h` is not one of them; use `1h` + resample.
 - **Related**: Bug #40 (PriceFetcher symbol translation), Bug #3 (DataFrame column case sensitivity), Bug #57 (SYMBOL_MARKET_MAP coverage).
@@ -1354,6 +1367,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - **Fix**: Always evaluate before merging:
   ```python
   from pymoo.core.evaluator import Evaluator
+
   Evaluator().eval(algorithm.problem, new_pop)  # Sets F, G, CV
   algorithm.pop = Population.merge(survivors, new_pop)
   ```
@@ -1395,8 +1409,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 - When adding new tests, time them first. If >5s, add the marker:
   ```python
   @pytest.mark.slow
-  def test_full_optimization_run():
-      ...
+  def test_full_optimization_run(): ...
   ```
 
 ### Bulk-Loop Test Pattern (for Parity/Validation Tests)
@@ -1588,9 +1601,9 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
           # now ib_close_requests.json is written to tmp_path, not data/
           ...
 
+
   # WRONG — writes to real data/ib_close_requests.json
-  def test_cmd_close_single_ib():
-      ...  # no path patch, IPC file goes to production data directory
+  def test_cmd_close_single_ib(): ...  # no path patch, IPC file goes to production data directory
   ```
 - **Rule**: Any test that exercises a code path which **writes files** must patch the base path constant to `tmp_path`. Apply this proactively when writing tests for: `commands_actions.py` (`/close`), `exit_pipeline.py` (close requests), state managers, and any other module that constructs file paths from `PROJECT_ROOT` or similar constants.
 - **Prevention**: When reviewing new tests, search for file-writing code paths in the function under test. If found, confirm a path patch is present. The pattern to look for: `PROJECT_ROOT / "data" / "*.json"` — any such construction in production code must be patchable in tests.
@@ -1607,7 +1620,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
 
   # CORRECT — mirrors paper executor cash ledger
   realized = sum(t.get("pnl", 0) for t in closed_trades)
-  fees     = sum(t.get("fees", 0) for t in closed_trades)
+  fees = sum(t.get("fees", 0) for t in closed_trades)
   open_cost = sum(pos.get("cost", 0) for pos in open_positions)
   cash = initial_capital + realized - fees - open_cost
   ```
@@ -1644,6 +1657,7 @@ Based on analysis of 50+ bug fixes, these patterns recur frequently. **Avoid the
   @property
   def is_connected(self) -> bool:
       return self._connector is not None
+
 
   # CORRECT — delegates to wrapped object's socket-level check
   @property
