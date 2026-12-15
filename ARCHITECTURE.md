@@ -56,11 +56,10 @@
 | Daemon | Purpose | Portfolios | State File |
 |--------|---------|------------|------------|
 | `paper_trader_v4.py` | **PRIMARY** paper trader + unified executor | CON, HYBRID, SMART, CARVER, MAX | `data/paper_trading_v4.json` |
-| `archive/ib_live_v4.py` | ARCHIVED (v3.108.0) — was deprecated v3.103.0 | — | `data/ib_live_v4.json` (legacy reads only) |
 | `telegram_daemon.py` | Bot interface | N/A (monitoring) | N/A |
 | `daemon_watchdog.py` | Process manager | N/A | `data/heartbeat_*.json` |
 
-> **Note**: `ib_live_v4.py` was archived to `archive/` on v3.108.0. IB execution is now handled via the unified executor in `paper_trader_v4.py` (set `executor: both` per portfolio in config.yaml). V3 was archived (individual files in `archive/`).
+> **Note**: `ib_live_v4.py` was retired in v3.108.0 (archived code is not part of this showcase). IB execution is now handled via the unified executor in `paper_trader_v4.py` (set `executor: both` per portfolio in config.yaml). V3 was archived (individual files in `archive/`).
 
 ### Core Modules (src/core/)
 
