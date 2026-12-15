@@ -118,9 +118,9 @@ deliberately in `pyproject.toml`.
 3. `pytest -q` — must pass.
 4. For PRs that touch risk/execution code: update the relevant docs
    (`docs/CHANGELOG.md`, `docs/BUG_PREVENTION.md` if a bug pattern was
-   fixed, `CLAUDE.md` if a golden rule was affected).
-5. If the change modifies `config.yaml`, update the 4-file sync per
-   `CLAUDE.md` Golden Rule #3.
+   fixed).
+5. If the change modifies `config.yaml`, update `docs/configuration.md`
+   and the config loader defaults in the same PR.
 
 ## Audit moratorium (2026-04-19)
 
